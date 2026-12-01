@@ -1,7 +1,7 @@
 # Self-contained image: Chromium comes with the Playwright base image.
 # docker build -t messages-control . && docker run -it -v messages-control:/data messages-control init
 FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS node-runtime
-FROM mcr.microsoft.com/playwright:v1.65.1-noble
+FROM mcr.microsoft.com/playwright:v1.65.2-noble
 COPY --from=node-runtime /usr/local/bin/node /usr/bin/node
 WORKDIR /app
 COPY package.json package-lock.json ./
