@@ -574,9 +574,10 @@
     const back = threadId(previous) && findThread(threadId(previous));
     if (back) realClick(back.link);
     else {
+      const from = location.pathname;
       history.back();
       // "Start chat" leaves its picker in the history between the two.
-      const at = await waitFor(() => location.pathname === previous || /\/conversations\/new$/.test(location.pathname), 5000);
+      const at = await waitFor(() => location.pathname !== from && (location.pathname === previous || /\/conversations\/new$/.test(location.pathname)), 5000);
       if (at && location.pathname !== previous) history.back();
     }
     // Don't return mid-navigation: the next open would click into it.

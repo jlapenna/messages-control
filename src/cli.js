@@ -563,19 +563,51 @@ async function main() {
   // pick the "Send to <number>" row it offers (messages-dom.js sendToNumber).
   async function startChat(to) {
     try {
-      const input = page.locator('[data-e2e-contact-input]:visible, input[placeholder*="phone number" i]:visible').first();
-      await input.click({ timeout: 5000 });
-      await page.keyboard.type(to);
+      const digits = (s) => String(s ?? '').replace(/\D/g, '');
+      const want = digits(to).replace(/^1(?=\d{10}$)/, '');
+      const input = page
+        .locator('input[data-e2e-contact-input]:visible, [data-e2e-contact-input] input:visible, input[placeholder*="phone number" i]:visible, [data-e2e-contact-input]:visible')
+        .first();
+      const readInput = () => input.inputValue().catch(() => null);
+      const typeNumber = async (value, delay) => {
+        await input.click({ timeout: 5000 });
+        if (await readInput()) {
+          await page.keyboard.press('ControlOrMeta+a');
+          await page.keyboard.press('Backspace');
+        }
+        await input.pressSequentially(value, { delay });
+      };
+      await typeNumber(to, 20);
+      const initial = await readInput();
+      if (initial != null && !digits(initial).endsWith(want)) {
+        const plain = to.trim().startsWith('+') ? `+${digits(to)}` : want;
+        await page.waitForTimeout(100);
+        await typeNumber(plain, 40);
+      }
       const row = page
         .locator('[data-e2e-send-to-button]:visible')
         .or(page.getByRole('button', { name: /^send to\b/i }))
         .or(page.getByRole('option', { name: /^send to\b/i }))
         .first();
       // Only the row for this number: a contact suggested in its place would
-      // be the wrong recipient.
-      const want = to.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
-      const offered = (await row.innerText({ timeout: 8000 })).replace(/\D/g, '');
-      if (!offered.endsWith(want)) return { ok: false, error: `the picker offered "${offered}", not ${to}` };
+      // be the wrong recipient. Wait for the picker to catch up to the final
+      // digit rather than reading a stale row from an earlier keystroke.
+      const deadline = Date.now() + 8000;
+      let offered = '';
+      while (Date.now() < deadline) {
+        const left = Math.max(200, deadline - Date.now());
+        const text = await row.innerText({ timeout: Math.min(1000, left) }).catch(() => null);
+        if (text != null) {
+          offered = digits(text);
+          if (offered.endsWith(want)) break;
+        }
+        await page.waitForTimeout(100);
+      }
+      if (!offered.endsWith(want)) {
+        const typed = await readInput();
+        const detail = typed != null ? ` (input had "${typed}")` : '';
+        return { ok: false, error: `the picker offered "${offered}", not ${to}${detail}` };
+      }
       await row.click({ timeout: 8000 });
       return { ok: true };
     } catch (err) {
