@@ -137,9 +137,13 @@ pass `--digest 08:00` to `install-service`.
 
 While `run` is active it serves `http://127.0.0.1:7373/` (`api.bind`,
 `api.port` in the config; port 0 turns it off). To put the dashboard behind
-a reverse proxy, bind beyond loopback and list the names requests will
-carry — `"api": { "bind": "0.0.0.0", "hosts": ["messages.lan.example"] }` —
-other `Host` headers are refused; `/api/*` keeps its token.
+a reverse proxy, list the names requests will carry —
+`"api": { "hosts": ["messages.lan.example"] }` — other `Host` headers are
+refused; `/api/*` keeps its token. Keep the loopback bind when the proxy runs
+on the same host's network: the dashboard, `/healthz` and `/metrics` have no
+authentication of their own. Bind beyond loopback (`"bind": "0.0.0.0"`) only
+when the proxy cannot reach loopback, such as a separate host or a bridged
+container, and firewall the port to that proxy.
 
 - `/healthz` — 200 when paired and the page answers, 503 otherwise. No token.
 - `/metrics` — Prometheus text, no token: `messages_control_healthy`,
