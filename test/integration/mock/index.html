@@ -189,15 +189,17 @@
   }
 
   // "Start chat": a number typed into the input offers "Send to <number>",
-  // which opens the conversation with it.
+  // which opens the conversation with it. Real Messages updates the picker
+  // asynchronously, so an earlier keystroke's row can still be visible when
+  // the last digit finishes typing.
   function renderNew() {
     const main = $('#main');
     main.innerHTML = `<h1>New conversation</h1><input data-e2e-contact-input placeholder="Type a name, phone number, or email"><div class="picks"></div>`;
     const input = $('input', main);
-    input.addEventListener('input', () => {
+    let timer = null;
+    const renderPick = (to) => {
       const picks = $('.picks', main);
       picks.innerHTML = '';
-      const to = input.value.trim();
       if (to.replace(/\D/g, '').length < 7) return;
       const b = document.createElement('button');
       b.setAttribute('data-e2e-send-to-button', '');
@@ -209,6 +211,17 @@
         render();
       });
       picks.append(b);
+    };
+    input.addEventListener('input', () => {
+      const to = input.value.trim();
+      clearTimeout(timer);
+      // Show a partial row once 7+ digits are typed, then lag behind later
+      // keystrokes as Angular's debounced picker does.
+      if (!$('[data-e2e-send-to-button]', main) && to.replace(/\D/g, '').length >= 7) {
+        renderPick(to);
+      } else {
+        timer = setTimeout(() => renderPick(to), 120);
+      }
     });
   }
 
