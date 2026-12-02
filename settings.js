@@ -52,9 +52,10 @@ export const DEFAULTS = {
   // Standalone only: the watcher's local API and dashboard (healthz and
   // metrics for monitoring). port 0 turns it off; the token is generated on
   // the first run and written to the config.
-  // bind: 0.0.0.0 (or a tailnet address) to put it behind a reverse proxy;
-  // hosts: the extra names requests may carry then (the proxy's public name,
-  // the machine's tailnet name). /api/* stays behind the token either way.
+  // hosts: the extra names requests may carry (a reverse proxy's public name).
+  // Keep bind on loopback for a proxy on the same host: only /api/* needs the
+  // token. bind 0.0.0.0 (or a tailnet address) only for a proxy that cannot
+  // reach loopback, and firewall the port to it.
   api: { bind: '127.0.0.1', port: 7373, token: '', hosts: [] },
   // Standalone only: optional daily digest schedule run inside the watcher.
   // time: "HH:MM" (24-hour, e.g. "08:00"); empty disables scheduled digests.
