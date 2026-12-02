@@ -1,0 +1,4 @@
+self-hosted-runner:
+  # Homelab ARC lane (homelab docs/k3s.md#service-publish-lanes).
+  labels:
+    - messages-control-publish
