@@ -7,13 +7,12 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths:
-      - Dockerfile
-      - .dockerignore
-      - package.json
-      - package-lock.json
-      - tools/check-container-config.sh
-      - .github/workflows/image.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
 jobs:
@@ -21,6 +20,7 @@ jobs:
     # The k3s ARC lanes have no Docker daemon; this check loads the image
     # into a local one.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: docker/build-push-action@v7
