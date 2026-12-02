@@ -1,53 +1,41 @@
 name: Image
+# Verifies that the image builds and keeps its configuration contract. It
+# pushes nothing: the deployed image is built from main by publish.yml on this
+# repository's own Homelab publish lane and pushed to the internal registry
+# (docker-registry.lan.jlapenna.net/messages-control/messages-control).
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
     paths:
       - Dockerfile
+      - .dockerignore
       - package.json
       - package-lock.json
       - tools/check-container-config.sh
       - .github/workflows/image.yml
+permissions:
+  contents: read
 jobs:
-  publish:
+  verify:
+    # The k3s ARC lanes have no Docker daemon; this check loads the image
+    # into a local one.
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/login-action@v4
-        if: github.event_name != 'pull_request'
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/metadata-action@v6
-        id: meta
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=ref,event=branch
-            type=semver,pattern={{version}}
-            type=sha
       - uses: docker/build-push-action@v7
         with:
           context: .
           load: true
           push: false
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: messages-control:verify
+          build-args: SOURCE_REVISION=${{ github.sha }}
       - name: Verify persistent container configuration
+        run: ./tools/check-container-config.sh messages-control:verify
+      - name: Verify the image reports its source revision
         env:
-          IMAGE_TAG: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
-        run: ./tools/check-container-config.sh "$IMAGE_TAG"
-      - name: Publish verified image
-        if: github.event_name != 'pull_request'
-        env:
-          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+          EXPECTED: ${{ github.sha }}
         run: |
-          while IFS= read -r image_tag; do
-            docker push "$image_tag"
-          done <<< "$IMAGE_TAGS"
+          actual="$(docker run --rm --entrypoint node messages-control:verify --input-type=module \
+            -e 'import { sourceRevision } from "./src/version.js"; console.log(sourceRevision("/app"));')"
+          [ "$actual" = "$EXPECTED" ] || { echo "::error::image reports ${actual}, expected ${EXPECTED}"; exit 1; }

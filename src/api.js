@@ -6,7 +6,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { eventDetails, heldForReview, undoTarget } from './event-details.js';
 
 // The watcher's local HTTP API, on 127.0.0.1 only.
-//   GET  /healthz         200 when paired and the page answers, else 503 (no token)
+//   GET  /healthz         200 when paired and the page answers, else 503 (no token); names the running commit
 //   GET  /metrics         Prometheus text (no token)
 //   GET  /                the dashboard (asks for the token in the browser)
 //   GET  /api/status, /api/events?since&limit, /api/events/:id, /api/review, /api/policies, /api/verdicts
@@ -40,7 +40,7 @@ export function sendRequest(body) {
   return { thread, to, text };
 }
 
-export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = [], db, store, backend, health, deliver, messageEvents = null, policy, log = console.log }) {
+export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = [], db, store, backend, health, deliver, messageEvents = null, policy, commit = null, log = console.log }) {
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       send(res, 500, { error: err.message });
@@ -95,8 +95,10 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     if (!hostOk(req)) return send(res, 421, { error: 'unexpected Host' });
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'GET' && url.pathname === '/healthz') {
+      // commit: the source revision this process runs, so a deployment can
+      // require the build it just started (null when unknown).
       const h = await health();
-      return send(res, h.ok ? 200 : 503, h);
+      return send(res, h.ok ? 200 : 503, { ...h, commit });
     }
     if (req.method === 'GET' && url.pathname === '/metrics') {
       return send(res, 200, await metrics(), 'text/plain; version=0.0.4');
@@ -307,6 +309,9 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
       '# HELP messages_control_up 1 while the watcher process runs.',
       '# TYPE messages_control_up gauge',
       'messages_control_up 1',
+      '# HELP messages_control_build_info Always 1; commit is the source revision this process runs ("unknown" when unknown).',
+      '# TYPE messages_control_build_info gauge',
+      `messages_control_build_info{commit="${commit ?? 'unknown'}"} 1`,
       '# HELP messages_control_healthy 1 when paired and the page answers.',
       '# TYPE messages_control_healthy gauge',
       `messages_control_healthy ${h.ok ? 1 : 0}`,

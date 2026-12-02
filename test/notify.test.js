@@ -14,6 +14,35 @@ test('channels come from notify.telegram and notify.command', () => {
   assert.deepEqual(channels({ ...telegram, notify: { ...telegram.notify, command: 'y' } }).map((c) => c.kind), ['telegram', 'command']);
 });
 
+test('slack needs a token and a channel', () => {
+  assert.deepEqual(channels({ notify: { slack: { token: 'x' } } }), []);
+  assert.deepEqual(channels({ notify: { slack: { token: 'x', channel: 'C1' } } }).map((c) => c.kind), ['slack']);
+});
+
+test('slack text goes to chat.postMessage with the bot token', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => (calls.push({ url, init }), new Response('{"ok":true,"ts":"1.2"}'));
+  const res = await notify({ notify: { slack: { token: 'xoxb-1', channel: 'C1' } } }, 'unpaired', 'pair again', { fetchImpl });
+  assert.deepEqual(res, [true]);
+  assert.equal(calls[0].url, 'https://slack.com/api/chat.postMessage');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer xoxb-1');
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.channel, 'C1');
+  assert.equal(body.text, '*Messages Control \u2014 unpaired*\npair again');
+});
+
+test('a slack ok:false answer is a failed notification, not a thrown error', async () => {
+  const fetchImpl = async () => new Response('{"ok":false,"error":"not_in_channel"}');
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const res = await notify({ notify: { slack: { token: 'xoxb-1', channel: 'C1' } } }, 'digest', 'today', { fetchImpl });
+    assert.deepEqual(res, [false]);
+  } finally {
+    console.warn = warn;
+  }
+});
+
 test('events can be limited', () => {
   assert.equal(wanted({}, 'action'), true);
   assert.equal(wanted({ notify: { events: ['digest'] } }, 'action'), false);
