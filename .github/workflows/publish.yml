@@ -44,10 +44,12 @@ jobs:
       revision: ${{ steps.publish.outputs.revision }}
       digest: ${{ steps.publish.outputs.digest }}
     steps:
-      # The hook pins GITHUB_SHA to main's tip when the run starts. A newer
-      # main gets its own run.
+      # Build the commit CI verified, not whatever main's tip is when this job
+      # finally starts behind a queued lane job. workflow_dispatch has no
+      # workflow_run context, so it falls back to the dispatched main commit.
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - name: Build and promote the image
         id: publish
