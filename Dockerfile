@@ -8,6 +8,12 @@ COPY package.json package-lock.json ./
 # No lifecycle scripts in the image: "prepare" runs husky, a dev dependency.
 RUN npm ci --omit=dev --ignore-scripts
 COPY . .
+# The commit this image was built from: /healthz and messages_control_build_info
+# report it, so a deployment can require the build it started. The publisher
+# passes it; a local build without it reports the commit as unknown.
+ARG SOURCE_REVISION=
+ENV MESSAGES_CONTROL_REVISION=${SOURCE_REVISION}
+LABEL org.opencontainers.image.revision=${SOURCE_REVISION}
 ENV MESSAGES_CONTROL_STATE=/data
 ENV MESSAGES_CONTROL_CONFIG=/data/config.json
 VOLUME /data

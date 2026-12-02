@@ -110,7 +110,7 @@ fixture when changing its downloader dependencies.
   `src/browser.js`: the persistent Chromium profile. `src/config.js`: modes
   and the config file.
 - `src/db.js`: the SQLite events and verdicts tables. `src/notify.js`:
-  Telegram and command notifications. `src/digest.js`: the digest text.
+  Telegram, Slack and command notifications. `src/digest.js`: the digest text.
   `src/api.js` and `src/dashboard.html`: the local API, `/healthz`,
   `/metrics` and the dashboard.
 - `background.js`, `panel.*`, `options.*`, `settings.js`: the same code as a

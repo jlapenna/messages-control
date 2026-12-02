@@ -10,12 +10,14 @@ export const EVENTS = ['action', 'pairing-approval', 'unpaired', 'llm-failing', 
 //   "notify": {
 //     "events": ["pairing-approval", "unpaired", "llm-failing", "digest"],   (default: all)
 //     "telegram": { "token": "...", "chatId": "..." },
+//     "slack": { "token": "xoxb-...", "channel": "C0123456789" },            (chat.postMessage; text only)
 //     "command": "telegram-send \"$MC_MESSAGE\""                             (MC_EVENT, MC_MESSAGE, MC_PHOTO)
 //   }
 export function channels(settings) {
   const n = settings.notify ?? {};
   const out = [];
   if (n.telegram?.token && n.telegram?.chatId) out.push({ kind: 'telegram', ...n.telegram });
+  if (n.slack?.token && n.slack?.channel) out.push({ kind: 'slack', token: n.slack.token, channel: n.slack.channel });
   if (n.command) out.push({ kind: 'command', command: n.command });
   return out;
 }
@@ -32,6 +34,7 @@ export async function notify(settings, event, message, { photo = null, fetchImpl
   for (const ch of channels(settings)) {
     try {
       if (ch.kind === 'telegram') results.push(await telegram(ch, message, photo, fetchImpl));
+      else if (ch.kind === 'slack') results.push(await slack(ch, event, message, fetchImpl));
       else results.push(await command(ch, event, message, photo, commandTimeoutMs));
     } catch (err) {
       console.warn(`notify (${ch.kind}) failed:`, err.message);
@@ -59,6 +62,22 @@ async function telegram({ token, chatId }, message, photo, fetchImpl) {
     });
   }
   if (!res.ok) throw new Error(`Telegram HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`);
+  return true;
+}
+
+// A bot token posts with chat.postMessage, which answers 200 with ok:false on
+// failure, so the body decides. Photos are not uploaded: the text says what
+// to look at.
+async function slack({ token, channel }, event, message, fetchImpl) {
+  const title = event === 'digest' ? 'Messages Control' : `Messages Control \u2014 ${event}`;
+  const res = await fetchImpl('https://slack.com/api/chat.postMessage', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json; charset=utf-8', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ channel: String(channel), text: `*${title}*\n${message.slice(0, 3500)}`, unfurl_links: false, unfurl_media: false }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.ok) throw new Error(`Slack ${res.status}: ${body.error ?? 'no ok in the answer'}`);
   return true;
 }
 

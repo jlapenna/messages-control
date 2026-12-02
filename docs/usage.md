@@ -49,7 +49,7 @@ The default locations also respect `XDG_CONFIG_HOME` and `XDG_STATE_HOME`.
 | `skipNamedContacts` | `true` | skip automatic classification when the displayed name has no digits or `@`; not an address-book lookup |
 | `openPictureThreads` | `true` | open picture threads so the model sees them (marks them read) |
 | `unsubscribeMarketing` | `false` | reply `unsubscribeText` (`STOP`) to a marketing sender before trashing its thread |
-| `notify` | | notification channels (`telegram`, `command`) and event filter; see [Notifications and the daily digest](#notifications-and-the-daily-digest) |
+| `notify` | | notification channels (`telegram`, `slack`, `command`) and event filter; see [Notifications and the daily digest](#notifications-and-the-daily-digest) |
 | `digest` | `{ "time": "", "timeZone": "" }` | standalone: optional in-process daily digest schedule (`time`: `"HH:MM"`, `timeZone`: optional IANA zone); empty `time` disables scheduled digests |
 | `messageRetentionDays` | `30` | standalone: days new-message previews are kept for `/api/messages`; `0` records none |
 | `prompt` | see `settings.js` | the classifier instructions |
@@ -101,7 +101,7 @@ still operate on the thread you select.
 
 ## Notifications and the daily digest
 
-Choose Telegram, a shell command, or both. Add a `notify` section to your config:
+Choose Telegram, Slack, a shell command, or any mix. Add a `notify` section to your config:
 
 ```json
 {
@@ -109,6 +109,10 @@ Choose Telegram, a shell command, or both. Add a `notify` section to your config
     "telegram": {
       "token": "YOUR_BOT_TOKEN",
       "chatId": "YOUR_CHAT_ID"
+    },
+    "slack": {
+      "token": "xoxb-YOUR-BOT-TOKEN",
+      "channel": "C0123456789"
     },
     "command": "printf \"%s\\n\" \"$MC_MESSAGE\" | mail -s \"$MC_EVENT\" me@example.com",
     "events": [
@@ -121,7 +125,9 @@ Choose Telegram, a shell command, or both. Add a `notify` section to your config
 }
 ```
 
-Telegram gets plain text (the pairing emoji as a photo); `command` runs
+Telegram gets plain text (the pairing emoji as a photo). Slack gets the text
+through `chat.postMessage` (no photo), so the bot must be a member of the
+channel. `command` runs
 with `MC_EVENT`, `MC_MESSAGE` and `MC_PHOTO` set. Events: `action` (every
 block, delete or archive), `pairing-approval`, `unpaired`, `llm-failing`,
 `crash`, `browser-closed`, `digest`; `events` omitted means all of them.
@@ -146,7 +152,9 @@ when the proxy cannot reach loopback, such as a separate host or a bridged
 container, and firewall the port to that proxy.
 
 - `/healthz` — 200 when paired and the page answers, 503 otherwise. No token.
-- `/metrics` — Prometheus text, no token: `messages_control_healthy`,
+  Its JSON names the running source revision as `commit` (`null` when
+  unknown), so a deployment can require the build it just started.
+- `/metrics` — Prometheus text, no token: `messages_control_build_info{commit=…}`, `messages_control_healthy`,
   `messages_control_paired`, `messages_control_dry_run`,
   `messages_control_last_scan_timestamp_seconds`,
   `messages_control_digest_scheduled` (`1` when `digest.time` is configured on
@@ -311,6 +319,12 @@ requires `api.bind` to be `0.0.0.0` and the request hostname to be in `api.hosts
 Use an authenticated reverse proxy for access beyond your machine; keep the
 API token requirement. See [API, dashboard and monitoring](#api-dashboard-and-monitoring).
 Keep the volume and local `paired-state` directory private.
+
+Images record their source: build with
+`--build-arg SOURCE_REVISION=$(git rev-parse HEAD)` and `/healthz` reports that
+commit (the image has no `.git`). The image runs as any non-root user with a
+read-only root filesystem when `/tmp` is a writable tmpfs, `HOME` points into
+it and `/dev/shm` is large enough for Chromium (`--shm-size 1g`).
 
 ## Desktop app
 

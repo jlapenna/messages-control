@@ -20,12 +20,14 @@ db.recordEvent({ time: Date.now() - 1000, label: 'spam', threadId: 't1', name: '
 const settings = { ...DEFAULTS, mode: 'full', dryRun: true, apiKey: 'k' };
 const delivered = [];
 let healthy = { ok: true, alive: true, paired: true };
+const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 const server = await startApi({
   settings, port: 0, token: 'secret-token', hosts: ['messages.example.test'], db, store,
   backend: { stats: { calls: 3, failures: 1, ms: 1500 } },
   health: async () => healthy,
   deliver: async (msg) => (delivered.push(msg), { ok: true, row: { outcome: 'done' }, summary: 'scanned' }),
   policy: globalThis.MessagesPolicy,
+  commit: COMMIT,
   log: () => {},
 });
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -35,10 +37,14 @@ after(() => { server.close(); db.close(); });
 test('healthz follows the health check', async () => {
   let res = await fetch(`${base}/healthz`);
   assert.equal(res.status, 200);
-  assert.equal((await res.json()).ok, true);
+  let body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.commit, COMMIT, 'healthz names the running commit');
   healthy = { ok: false, alive: true, paired: false };
   res = await fetch(`${base}/healthz`);
   assert.equal(res.status, 503);
+  body = await res.json();
+  assert.equal(body.commit, COMMIT, 'an unhealthy answer still names the commit');
   healthy = { ok: true, alive: true, paired: true };
 });
 
@@ -48,6 +54,7 @@ test('metrics is Prometheus text and needs no token', async () => {
   assert.match(res.headers.get('content-type'), /^text\/plain/);
   const text = await res.text();
   assert.match(text, /^# TYPE messages_control_up gauge$/m);
+  assert.match(text, new RegExp(`^messages_control_build_info\\{commit="${COMMIT}"\\} 1$`, 'm'));
   assert.match(text, /^messages_control_healthy 1$/m);
   assert.match(text, /^messages_control_events_total\{outcome="blocked"\} 1$/m);
   assert.match(text, /^messages_control_verdicts\{label="spam"\} 1$/m);
