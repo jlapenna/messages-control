@@ -8,6 +8,11 @@ users when they change are the Google Messages DOM selectors, the classifier's
 JSON answer, the config keys, the CLI commands, and the local API routes and
 metric names described in [README.md](README.md).
 
+This repository is a Homelab service and follows the
+[service repo convention](https://github.com/jlapenna/homegit/blob/main/.chezmoi/dot_agents/skills/service-repo/SKILL.md).
+Read it before changing how the service builds, publishes, deploys,
+authenticates, stores state, schedules work or is monitored.
+
 Read [README.md](README.md) and the
 [messages-control-dev skill](.agents/skills/messages-control-dev/SKILL.md) before source changes.
 The skill maps code ownership, local checks, outcome evidence and operational
