@@ -39,3 +39,7 @@ jobs:
           actual="$(docker run --rm --entrypoint node messages-control:verify --input-type=module \
             -e 'import { sourceRevision } from "./src/version.js"; console.log(sourceRevision("/app"));')"
           [ "$actual" = "$EXPECTED" ] || { echo "::error::image reports ${actual}, expected ${EXPECTED}"; exit 1; }
+      - name: Verify Playwright can find its bundled Chromium
+        run: |
+          docker run --rm --entrypoint node messages-control:verify --input-type=module \
+            -e 'import { accessSync, constants } from "node:fs"; import { chromium } from "playwright"; accessSync(chromium.executablePath(), constants.X_OK);'
