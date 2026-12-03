@@ -10,6 +10,40 @@
         "undici"
       ],
       "allowedVersions": "<8"
+    },
+    {
+      "description": "Keep the runtime image on the Node 26 major tested in CI.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchPackageNames": [
+        "node"
+      ],
+      "allowedVersions": "/^26(?:\\.\\d+){0,2}-slim$/"
+    },
+    {
+      "description": "Update the Playwright package and its matching browser image in one PR.",
+      "matchManagers": [
+        "npm",
+        "dockerfile"
+      ],
+      "matchPackageNames": [
+        "playwright",
+        "mcr.microsoft.com/playwright"
+      ],
+      "groupName": "Playwright and browser image",
+      "groupSlug": "playwright"
+    },
+    {
+      "description": "Track digest updates for the Playwright Noble image.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchPackageNames": [
+        "mcr.microsoft.com/playwright"
+      ],
+      "allowedVersions": "/^v1\\.\\d+\\.\\d+-noble$/",
+      "pinDigests": true
     }
   ]
 }
