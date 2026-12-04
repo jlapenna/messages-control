@@ -49,7 +49,7 @@ test('healthz follows the health check', async () => {
   healthy = { ok: true, alive: true, paired: true };
 });
 
-test('metrics is Prometheus text and needs no token', async () => {
+test('metrics is Prometheus text and needs no token on a loopback Host', async () => {
   const res = await fetch(`${base}/metrics`);
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type'), /^text\/plain/);
@@ -114,9 +114,9 @@ test('metrics reports classifier time after the wall clock moves backwards', asy
 });
 
 // fetch() drops a custom Host header, so these go through http.request.
-const rawGet = (pathname, host) =>
+const rawGet = (pathname, host, headers = {}) =>
   new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port: server.address().port, path: pathname, headers: { Host: host } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port: server.address().port, path: pathname, headers: { Host: host, ...headers } }, (res) => {
       res.resume();
       res.on('end', () => resolve(res.statusCode));
     });
@@ -128,10 +128,29 @@ test('a foreign Host header is refused (DNS rebinding)', async () => {
   assert.equal(await rawGet('/healthz', 'evil.example'), 421);
   assert.equal(await rawGet('/healthz', 'evil.example:7373'), 421);
   assert.equal(await rawGet('/healthz', 'localhost:9'), 200);
-  assert.equal(await rawGet('/healthz', 'Messages.Example.Test:443'), 200, 'a configured host is accepted');
   assert.equal(await rawGet('/healthz', '127.0.0.1'), 200);
   const page = await fetch(`${base}/`);
   assert.match(page.headers.get('content-security-policy'), /connect-src 'self'/);
+});
+
+// The public name in api.hosts is what a same-host proxy forwards, but it is a
+// header, not evidence: anything that reaches the port can send it (homelab#3931).
+test('healthz and metrics need the token on a public Host name', async () => {
+  const publicHost = 'Messages.Example.Test:443';
+  assert.equal(await rawGet('/healthz', publicHost), 401, 'a configured host is accepted, but is not trusted');
+  assert.equal(await rawGet('/metrics', 'messages.example.test'), 401);
+  const bearer = { Authorization: 'Bearer secret-token' };
+  assert.equal(await rawGet('/healthz', publicHost, bearer), 200);
+  assert.equal(await rawGet('/metrics', 'messages.example.test', bearer), 200);
+  // The loopback shape a same-host reverse proxy uses after it has verified its
+  // own caller (Homelab's edge rewrites Host: 127.0.0.1) still needs no token.
+  assert.equal(await rawGet('/healthz', '127.0.0.1:7373'), 200);
+  assert.equal(await rawGet('/metrics', 'localhost'), 200);
+  // The dashboard itself is still reachable on the public name: a browser has to
+  // be served the page that asks for the token. It carries no secrets.
+  assert.equal(await rawGet('/', publicHost), 200);
+  // A foreign Host is still refused outright, even with a valid token.
+  assert.equal(await rawGet('/healthz', 'evil.example', bearer), 421, 'the token does not excuse a foreign Host');
 });
 
 test('the dashboard is served at / and /api needs the token', async () => {
