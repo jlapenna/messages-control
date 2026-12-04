@@ -43,6 +43,8 @@ This repository owns a Homelab service. Load
 [repo-tools:service-repo](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/service-repo/SKILL.md)
 before changing how the repository builds, publishes, deploys, authenticates,
 stores state, schedules work or is monitored.
+After deployment, verify the running commit through `/healthz` and check the
+[Homelab service observability signals](https://github.com/jlapenna/homelab/blob/main/docs/observability.md#service-observability-contract).
 
 <!-- service-template:end -->
 
