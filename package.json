@@ -28,6 +28,7 @@
     "messages-control": "./bin/messages-control.js"
   },
   "dependencies": {
+    "@prometheus-io/client": "^0.16.1",
     "jsqr": "^1.4.0",
     "playwright": "^1.64.0",
     "pngjs": "^7.0.0",

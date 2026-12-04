@@ -117,8 +117,6 @@ Choose Telegram, Slack, a shell command, or any mix. Add a `notify` section to y
     "command": "printf \"%s\\n\" \"$MC_MESSAGE\" | mail -s \"$MC_EVENT\" me@example.com",
     "events": [
       "pairing-approval",
-      "unpaired",
-      "llm-failing",
       "digest"
     ]
   }
@@ -129,8 +127,12 @@ Telegram gets plain text (the pairing emoji as a photo). Slack gets the text
 through `chat.postMessage` (no photo), so the bot must be a member of the
 channel. `command` runs
 with `MC_EVENT`, `MC_MESSAGE` and `MC_PHOTO` set. Events: `action` (every
-block, delete or archive), `pairing-approval`, `unpaired`, `llm-failing`,
-`crash`, `browser-closed`, `digest`; `events` omitted means all of them.
+block, delete or archive), `pairing-approval` (the emoji to tap on the phone)
+and `digest`; `events` omitted means all of them. Faults are not
+notifications: a lost pairing, a failing classifier or a crashed browser shows
+in `/healthz`, `/metrics` (`messages_control_paired`,
+`messages_control_llm_failures_total`) and the exit code, for your monitoring
+to alert on.
 
 `messages-control digest [--since 7d] [--send]` summarises the events
 table: counts, each action with the model's reason, what dry run held,
@@ -271,7 +273,7 @@ Do not open the same browser profile from two processes at once.
 
 Exit code `2` means pairing needs attention. The service restarts failures
 after 30 seconds, except exit code `2`. When the classifier fails five times
-in a row the watcher keeps running: it sends `llm-failing` once, then tries
+in a row the watcher keeps running: it logs the failure once, then tries
 the classifier again after a pause that doubles from 1 to 30 minutes
 (`llm.retryAt` in `/api/status`). Threads skipped during a pause keep their
 tries; each call that reaches the classifier uses one try of its thread.
