@@ -5,6 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { Backend } from '../src/backend.js';
 import { Db } from '../src/db.js';
 import { Store } from '../src/store.js';
 import { startApi } from '../src/api.js';
@@ -85,6 +86,31 @@ test('metrics is Prometheus text and needs no token', async () => {
   assert.match(failText, /^messages_control_digest_last_run_timestamp_seconds 1700090000$/m);
   assert.match(failText, /^messages_control_digest_last_success_timestamp_seconds 1700003600$/m);
   assert.match(failText, /^messages_control_digest_last_ok 0$/m);
+});
+
+test('metrics reports classifier time after the wall clock moves backwards', async (t) => {
+  const backend = new Backend({ settings });
+  const metricsServer = await startApi({
+    settings, port: 0, db, store, backend,
+    health: async () => healthy,
+    log: () => {},
+  });
+  t.after(() => metricsServer.close());
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.method(backend, 'classify', async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.setTime(Date.now() - 500);
+    return { label: 'ok' };
+  });
+  const result = await backend.handle({ type: 'classify', thread: {} });
+  t.mock.timers.reset();
+  assert.equal(result.ok, true);
+
+  const res = await fetch(`http://127.0.0.1:${metricsServer.address().port}/metrics`);
+  assert.equal(res.status, 200);
+  const duration = (await res.text()).match(/^messages_control_llm_seconds_total (.+)$/m);
+  assert.ok(Number(duration?.[1]) > 0, 'the elapsed duration is positive');
 });
 
 // fetch() drops a custom Host header, so these go through http.request.
