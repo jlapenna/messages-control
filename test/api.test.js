@@ -49,7 +49,7 @@ test('healthz follows the health check', async () => {
   healthy = { ok: true, alive: true, paired: true };
 });
 
-test('metrics is Prometheus text and needs no token', async () => {
+test('metrics is Prometheus text and needs no token on a loopback Host', async () => {
   const res = await fetch(`${base}/metrics`);
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type'), /^text\/plain/);
@@ -114,9 +114,9 @@ test('metrics reports classifier time after the wall clock moves backwards', asy
 });
 
 // fetch() drops a custom Host header, so these go through http.request.
-const rawGet = (pathname, host) =>
+const rawGet = (pathname, host, headers = {}) =>
   new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port: server.address().port, path: pathname, headers: { Host: host } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port: server.address().port, path: pathname, headers: { Host: host, ...headers } }, (res) => {
       res.resume();
       res.on('end', () => resolve(res.statusCode));
     });
@@ -128,10 +128,56 @@ test('a foreign Host header is refused (DNS rebinding)', async () => {
   assert.equal(await rawGet('/healthz', 'evil.example'), 421);
   assert.equal(await rawGet('/healthz', 'evil.example:7373'), 421);
   assert.equal(await rawGet('/healthz', 'localhost:9'), 200);
-  assert.equal(await rawGet('/healthz', 'Messages.Example.Test:443'), 200, 'a configured host is accepted');
   assert.equal(await rawGet('/healthz', '127.0.0.1'), 200);
   const page = await fetch(`${base}/`);
   assert.match(page.headers.get('content-security-policy'), /connect-src 'self'/);
+});
+
+// Token-free /healthz and /metrics need a loopback peer AND a loopback Host
+// (homelab#3931): a LAN client can type any Host, and a same-host proxy delivers
+// public traffic over loopback under the public name.
+const lanAddress = Object.values(os.networkInterfaces()).flat()
+  .find((i) => i && i.family === 'IPv4' && !i.internal)?.address;
+
+test('healthz and metrics need the token unless a loopback peer names loopback', { skip: lanAddress ? false : 'no non-loopback IPv4 interface' }, async () => {
+  const wide = await startApi({
+    settings, bind: '0.0.0.0', port: 0, token: 'secret-token', hosts: ['messages.example.test'], db, store,
+    backend: { stats: { calls: 0, failures: 0, ms: 0 } },
+    health: async () => healthy, deliver: async () => ({ ok: true }), policy: globalThis.MessagesPolicy, log: () => {},
+  });
+  try {
+    const get = (target, pathname, host, headers = {}) =>
+      new Promise((resolve, reject) => {
+        const req = http.request({ host: target, port: wide.address().port, path: pathname, headers: { Host: host, ...headers } }, (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode));
+        });
+        req.on('error', reject);
+        req.end();
+      });
+    const bearer = { Authorization: 'Bearer secret-token' };
+    // A non-loopback peer spoofing a loopback Host still needs the token.
+    assert.equal(await get(lanAddress, '/healthz', '127.0.0.1'), 401, 'a loopback Host header is not a loopback peer');
+    assert.equal(await get(lanAddress, '/metrics', 'localhost:7373'), 401);
+    assert.equal(await get(lanAddress, '/healthz', 'messages.example.test'), 401, 'a configured host is accepted, but is not trusted');
+    assert.equal(await get(lanAddress, '/metrics', 'messages.example.test', bearer), 200);
+    assert.equal(await get(lanAddress, '/healthz', 'messages.example.test', bearer), 200);
+    // The dashboard page carries no data and stays reachable.
+    assert.equal(await get(lanAddress, '/', 'messages.example.test'), 200);
+    // A foreign Host is still refused, even with a valid token.
+    assert.equal(await get(lanAddress, '/healthz', 'evil.example', bearer), 421, 'the token does not excuse a foreign Host');
+    // A loopback peer naming loopback (the edge scrape rewrites Host to
+    // 127.0.0.1; the deploy health gate calls 127.0.0.1) needs no token.
+    assert.equal(await get('127.0.0.1', '/metrics', '127.0.0.1'), 200);
+    assert.equal(await get('127.0.0.1', '/healthz', 'localhost:7373'), 200);
+    // A loopback peer carrying a public name is proxied public traffic: a
+    // same-host reverse proxy delivers it over loopback, so it needs the token.
+    assert.equal(await get('127.0.0.1', '/healthz', 'messages.example.test'), 401, 'proxied public traffic is not a local caller');
+    assert.equal(await get('127.0.0.1', '/metrics', 'messages.example.test'), 401);
+    assert.equal(await get('127.0.0.1', '/metrics', 'messages.example.test', bearer), 200);
+  } finally {
+    wide.close();
+  }
 });
 
 test('the dashboard is served at / and /api needs the token', async () => {

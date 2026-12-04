@@ -148,15 +148,19 @@ While `run` is active it serves `http://127.0.0.1:7373/` (`api.bind`,
 a reverse proxy, list the names requests will carry —
 `"api": { "hosts": ["messages.lan.example"] }` — other `Host` headers are
 refused; `/api/*` keeps its token. Keep the loopback bind when the proxy runs
-on the same host's network: the dashboard, `/healthz` and `/metrics` have no
-authentication of their own. Bind beyond loopback (`"bind": "0.0.0.0"`) only
+on the same host's network. `/healthz` and `/metrics` skip the token only for a
+caller that connects from loopback *and* names a loopback `Host` (a local
+scrape or health check). Everything else needs it, including a same-host
+proxy forwarding a public `api.hosts` name, because the proxy's traffic is
+loopback too and a header alone is not evidence of who is asking. Bind beyond loopback (`"bind": "0.0.0.0"`) only
 when the proxy cannot reach loopback, such as a separate host or a bridged
 container, and firewall the port to that proxy.
 
-- `/healthz` — 200 when paired and the page answers, 503 otherwise. No token.
+- `/healthz` — 200 when paired and the page answers, 503 otherwise. No token
+  from a loopback connection that names a loopback `Host`; the token otherwise.
   Its JSON names the running source revision as `commit` (`null` when
   unknown), so a deployment can require the build it just started.
-- `/metrics` — Prometheus text, no token: `messages_control_build_info{commit=…}`, `messages_control_healthy`,
+- `/metrics` — Prometheus text, same token rule as `/healthz`: `messages_control_build_info{commit=…}`, `messages_control_healthy`,
   `messages_control_paired`, `messages_control_dry_run`,
   `messages_control_last_scan_timestamp_seconds`,
   `messages_control_digest_scheduled` (`1` when `digest.time` is configured on

@@ -7,8 +7,9 @@ import { Counter, Gauge, Registry } from '@prometheus-io/client';
 import { eventDetails, heldForReview, undoTarget } from './event-details.js';
 
 // The watcher's local HTTP API, on 127.0.0.1 only.
-//   GET  /healthz         200 when paired and the page answers, else 503 (no token); names the running commit
-//   GET  /metrics         Prometheus text (no token)
+//   GET  /healthz         200 when paired and the page answers, else 503; names the running commit
+//                        (no token only from a loopback peer naming a loopback Host)
+//   GET  /metrics         Prometheus text (same rule as /healthz)
 //   GET  /                the dashboard (asks for the token in the browser)
 //   GET  /api/status, /api/events?since&limit, /api/events/:id, /api/review, /api/policies, /api/verdicts
 //   GET  /api/messages?after&since&thread&direction&q&limit   new messages seen arriving (recorded)
@@ -64,11 +65,22 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
   // the bind address, and api.hosts from the config (a reverse proxy's public
   // name, the tailnet name). A browser sent here by DNS rebinding carries the
   // attacker's Host and is refused.
-  const allowed = new Set([bind, '127.0.0.1', 'localhost', '[::1]', ...hosts.map((h) => String(h).toLowerCase())]);
-  const hostOk = (req) => {
-    const host = String(req.headers.host ?? '').toLowerCase().replace(/:\d+$/, '');
-    return allowed.has(host);
+  const hostName = (req) => String(req.headers.host ?? '').toLowerCase().replace(/:\d+$/, '');
+  const allowed = new Set(['127.0.0.1', 'localhost', '[::1]', '::1', String(bind ?? '').toLowerCase(), ...hosts.map((h) => String(h).toLowerCase())]);
+  const hostOk = (req) => allowed.has(hostName(req));
+  // Token-free /healthz and /metrics need BOTH a loopback socket peer and a
+  // loopback Host name (homelab#3931). The peer check stops a LAN client that
+  // types `Host: 127.0.0.1`; the Host check stops proxied public traffic, which
+  // a same-host reverse proxy also delivers over loopback but under a public
+  // api.hosts name. Only a same-host caller that names loopback itself (the
+  // Homelab edge's scrape rewrites `Host: 127.0.0.1`, the deploy health gate
+  // calls 127.0.0.1) skips the token.
+  const LOOPBACK_NAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+  const loopbackPeer = (req) => {
+    const addr = String(req.socket?.remoteAddress ?? '');
+    return addr === '::1' || /^(::ffff:)?127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(addr);
   };
+  const localCaller = (req) => loopbackPeer(req) && LOOPBACK_NAMES.has(hostName(req));
 
   const authorized = (req) => {
     const given = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
@@ -95,13 +107,21 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
   async function handle(req, res) {
     if (!hostOk(req)) return send(res, 421, { error: 'unexpected Host' });
     const url = new URL(req.url, 'http://localhost');
-    if (req.method === 'GET' && url.pathname === '/healthz') {
-      // commit: the source revision this process runs, so a deployment can
-      // require the build it just started (null when unknown).
-      const h = await health();
-      return send(res, h.ok ? 200 : 503, { ...h, commit });
-    }
-    if (req.method === 'GET' && url.pathname === '/metrics') {
+    // Health and metrics answer without the token only to a same-host caller
+    // that names loopback (localCaller). Anyone else needs the token like
+    // /api/*: a configured Host name alone
+    // used to hand the pairing state and message counters to any process that
+    // could reach the port (homelab#3931).
+    if (req.method === 'GET' && (url.pathname === '/healthz' || url.pathname === '/metrics')) {
+      if (!localCaller(req) && !authorized(req)) {
+        return send(res, 401, { error: 'bearer token required for healthz and metrics unless called on loopback by name' });
+      }
+      if (url.pathname === '/healthz') {
+        // commit: the source revision this process runs, so a deployment can
+        // require the build it just started (null when unknown).
+        const h = await health();
+        return send(res, h.ok ? 200 : 503, { ...h, commit });
+      }
       return send(res, 200, await metrics(), 'text/plain; version=0.0.4');
     }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
