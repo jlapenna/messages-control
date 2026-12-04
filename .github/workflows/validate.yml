@@ -1,4 +1,4 @@
-# fleet-onboard: managed by jlapenna/agent-lcars tools/fleet-onboard.mjs. Re-run it to refresh; delete this line to own the file locally.
+# Managed by Copier.
 name: validate
 
 on:

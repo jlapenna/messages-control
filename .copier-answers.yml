@@ -1,0 +1,26 @@
+# Managed by Copier.
+_commit: v1.0.8
+_src_path: https://github.com/jlapenna/service-template.git
+automerge_workflows:
+- Image
+- CI
+- validate
+- gitleaks
+- ruleset
+check_runner: ubuntu-latest
+ci_workflow: CI
+confirm_dispatch: true
+deploy_target: messages-control
+deploys_container: true
+dockerfile: Dockerfile
+fork_check_runner: ubuntu-latest
+image_check: none
+publish_name: Publish
+publish_runner: messages-control-publish
+publish_timeout: 90
+registry_image: messages-control/messages-control
+scaffold_application: false
+service_name: messages-control
+shared_gitleaks: false
+standalone_ruleset: true
+validation_runner: ''
