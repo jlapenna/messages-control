@@ -61,7 +61,7 @@ export class Backend {
           if (probe && this.probing) return { ok: false, unavailable: true, error: 'LLM endpoint failing; retrying' };
           if (probe) this.probing = true;
           let verdict;
-          const t0 = Date.now();
+          const t0 = performance.now();
           this.stats.calls++;
           try {
             verdict = await this.classify(msg.thread);
@@ -76,7 +76,7 @@ export class Backend {
             if (this.failures === FAILURE_LIMIT) this.onFailing(`LLM endpoint failing: ${err.message}`);
             throw err;
           } finally {
-            this.stats.ms += Date.now() - t0;
+            this.stats.ms += performance.now() - t0;
             if (probe) this.probing = false;
           }
           if (this.failures >= FAILURE_LIMIT) this.onRecovered();

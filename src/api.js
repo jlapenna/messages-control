@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { timingSafeEqual } from 'node:crypto';
+import { Counter, Gauge, Registry } from '@prometheus-io/client';
 import { eventDetails, heldForReview, undoTarget } from './event-details.js';
 
 // The watcher's local HTTP API, on 127.0.0.1 only.
@@ -293,81 +294,71 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     };
   }
 
+  // Prometheus metrics on their own registry: only the series below, no
+  // default Node.js process collectors.
+  const registry = new Registry();
+  const gauge = (name, help, labelNames = []) => new Gauge({ name, help, labelNames, registers: [registry] });
+  const counter = (name, help, labelNames = []) => new Counter({ name, help, labelNames, registers: [registry] });
+  const m = {
+    up: gauge('messages_control_up', '1 while the watcher process runs.'),
+    buildInfo: gauge('messages_control_build_info', 'Always 1; commit is the source revision this process runs ("unknown" when unknown).', ['commit']),
+    healthy: gauge('messages_control_healthy', '1 when paired and the page answers.'),
+    paired: gauge('messages_control_paired', '1 when the browser profile is paired with the phone.'),
+    dryRun: gauge('messages_control_dry_run', '1 when actions are only logged.'),
+    lastScan: gauge('messages_control_last_scan_timestamp_seconds', 'When the page last finished a scan.'),
+    digestScheduled: gauge('messages_control_digest_scheduled', '1 when the watcher has a daily digest schedule configured (digest.time).'),
+    digestScheduledSince: gauge('messages_control_digest_scheduled_since_timestamp_seconds', 'Unix timestamp when the current daily digest schedule was enabled or changed (0 if not scheduled).'),
+    digestLastRun: gauge('messages_control_digest_last_run_timestamp_seconds', 'When the watcher last attempted a scheduled daily digest delivery (0 if never).'),
+    digestLastSuccess: gauge('messages_control_digest_last_success_timestamp_seconds', 'When the watcher last delivered a scheduled daily digest to every configured channel (0 if never).'),
+    events: counter('messages_control_events_total', 'Log entries ever recorded, by outcome.', ['outcome']),
+    verdicts: gauge('messages_control_verdicts', 'Cached verdicts, by label.', ['label']),
+    llmCalls: counter('messages_control_llm_calls_total', 'Classifier calls since the process started.'),
+    llmFailures: counter('messages_control_llm_failures_total', 'Classifier calls that failed since the process started.'),
+    llmSeconds: counter('messages_control_llm_seconds_total', 'Time spent in the classifier since the process started.'),
+    processStart: gauge('process_start_time_seconds', 'Start time of the process since unix epoch in seconds.'),
+  };
+  // Exported only once a scheduled digest has run, so an alert on 0 means a
+  // real failure.
+  const digestLastOk = new Gauge({ name: 'messages_control_digest_last_ok', help: '1 when the last scheduled daily digest succeeded, 0 when it failed.', registers: [] });
+  m.up.set(1);
+  m.buildInfo.set({ commit: commit ?? 'unknown' }, 1);
+  m.processStart.set(Math.floor(START / 1000));
+  const seconds = (ms) => (typeof ms === 'number' && ms ? Math.floor(ms / 1000) : 0);
+
   async function metrics() {
     const h = await health();
     const all = db.counts(0);
     const { verdicts = {} } = store.get('verdicts');
-    const labels = {};
-    for (const v of Object.values(verdicts)) labels[v.label] = (labels[v.label] ?? 0) + 1;
     const { lastScan } = store.get('lastScan');
     const lastDigest = db.getMeta('lastDigest');
     const lastDigestSuccess = db.getMeta('lastDigestSuccess');
     const digestSchedule = db.getMeta('digestSchedule');
     const scheduled = Boolean(digestSchedule?.enabled);
-    const scheduledSinceMs = scheduled && typeof digestSchedule?.since === 'number' ? digestSchedule.since : 0;
-    const lines = [
-      '# HELP messages_control_up 1 while the watcher process runs.',
-      '# TYPE messages_control_up gauge',
-      'messages_control_up 1',
-      '# HELP messages_control_build_info Always 1; commit is the source revision this process runs ("unknown" when unknown).',
-      '# TYPE messages_control_build_info gauge',
-      `messages_control_build_info{commit="${commit ?? 'unknown'}"} 1`,
-      '# HELP messages_control_healthy 1 when paired and the page answers.',
-      '# TYPE messages_control_healthy gauge',
-      `messages_control_healthy ${h.ok ? 1 : 0}`,
-      '# HELP messages_control_paired 1 when the browser profile is paired with the phone.',
-      '# TYPE messages_control_paired gauge',
-      `messages_control_paired ${h.paired ? 1 : 0}`,
-      '# HELP messages_control_dry_run 1 when actions are only logged.',
-      '# TYPE messages_control_dry_run gauge',
-      `messages_control_dry_run ${settings.dryRun ? 1 : 0}`,
-      '# HELP messages_control_last_scan_timestamp_seconds When the page last finished a scan.',
-      '# TYPE messages_control_last_scan_timestamp_seconds gauge',
-      `messages_control_last_scan_timestamp_seconds ${lastScan ? Math.floor(lastScan.time / 1000) : 0}`,
-      '# HELP messages_control_digest_scheduled 1 when the watcher has a daily digest schedule configured (digest.time).',
-      '# TYPE messages_control_digest_scheduled gauge',
-      `messages_control_digest_scheduled ${scheduled ? 1 : 0}`,
-      '# HELP messages_control_digest_scheduled_since_timestamp_seconds Unix timestamp when the current daily digest schedule was enabled or changed (0 if not scheduled).',
-      '# TYPE messages_control_digest_scheduled_since_timestamp_seconds gauge',
-      `messages_control_digest_scheduled_since_timestamp_seconds ${scheduledSinceMs ? Math.floor(scheduledSinceMs / 1000) : 0}`,
-      '# HELP messages_control_digest_last_run_timestamp_seconds When the watcher last attempted a scheduled daily digest delivery (0 if never).',
-      '# TYPE messages_control_digest_last_run_timestamp_seconds gauge',
-      `messages_control_digest_last_run_timestamp_seconds ${lastDigest?.time ? Math.floor(lastDigest.time / 1000) : 0}`,
-      '# HELP messages_control_digest_last_success_timestamp_seconds When the watcher last delivered a scheduled daily digest to every configured channel (0 if never).',
-      '# TYPE messages_control_digest_last_success_timestamp_seconds gauge',
-      `messages_control_digest_last_success_timestamp_seconds ${typeof lastDigestSuccess === 'number' ? Math.floor(lastDigestSuccess / 1000) : 0}`,
-      ...(lastDigest
-        ? [
-            '# HELP messages_control_digest_last_ok 1 when the last scheduled daily digest succeeded, 0 when it failed.',
-            '# TYPE messages_control_digest_last_ok gauge',
-            `messages_control_digest_last_ok ${lastDigest.ok ? 1 : 0}`,
-          ]
-        : []),
-      '# HELP messages_control_events_total Log entries ever recorded, by outcome.',
-      '# TYPE messages_control_events_total counter',
-      `messages_control_events_total{outcome="blocked"} ${all.blocked}`,
-      `messages_control_events_total{outcome="deleted"} ${all.deleted}`,
-      `messages_control_events_total{outcome="archived"} ${all.archived}`,
-      `messages_control_events_total{outcome="dry_run"} ${all.dryRun}`,
-      `messages_control_events_total{outcome="error"} ${all.errors}`,
-      `messages_control_events_total{outcome="any"} ${all.total}`,
-      '# HELP messages_control_verdicts Cached verdicts, by label.',
-      '# TYPE messages_control_verdicts gauge',
-      ...Object.entries(labels).map(([k, n]) => `messages_control_verdicts{label="${k}"} ${n}`),
-      '# HELP messages_control_llm_calls_total Classifier calls since the process started.',
-      '# TYPE messages_control_llm_calls_total counter',
-      `messages_control_llm_calls_total ${backend.stats.calls}`,
-      '# HELP messages_control_llm_failures_total Classifier calls that failed since the process started.',
-      '# TYPE messages_control_llm_failures_total counter',
-      `messages_control_llm_failures_total ${backend.stats.failures}`,
-      '# HELP messages_control_llm_seconds_total Time spent in the classifier since the process started.',
-      '# TYPE messages_control_llm_seconds_total counter',
-      `messages_control_llm_seconds_total ${(backend.stats.ms / 1000).toFixed(3)}`,
-      '# HELP process_start_time_seconds Start time of the process since unix epoch in seconds.',
-      '# TYPE process_start_time_seconds gauge',
-      `process_start_time_seconds ${Math.floor(START / 1000)}`,
-    ];
-    return `${lines.join('\n')}\n`;
+    m.healthy.set(h.ok ? 1 : 0);
+    m.paired.set(h.paired ? 1 : 0);
+    m.dryRun.set(settings.dryRun ? 1 : 0);
+    m.lastScan.set(seconds(lastScan?.time));
+    m.digestScheduled.set(scheduled ? 1 : 0);
+    m.digestScheduledSince.set(scheduled ? seconds(digestSchedule?.since) : 0);
+    m.digestLastRun.set(seconds(lastDigest?.time));
+    m.digestLastSuccess.set(seconds(lastDigestSuccess));
+    if (lastDigest) {
+      digestLastOk.set(lastDigest.ok ? 1 : 0);
+      if (!registry.getSingleMetric(digestLastOk.name)) registry.registerMetric(digestLastOk);
+    } else registry.removeSingleMetric(digestLastOk.name);
+    // The counters mirror totals kept elsewhere (the events table, the
+    // backend's stats), so each scrape replaces their values.
+    m.events.reset();
+    for (const [outcome, key] of [['blocked', 'blocked'], ['deleted', 'deleted'], ['archived', 'archived'], ['dry_run', 'dryRun'], ['error', 'errors'], ['any', 'total']]) {
+      m.events.inc({ outcome }, all[key] ?? 0);
+    }
+    m.verdicts.reset();
+    for (const v of Object.values(verdicts)) m.verdicts.inc({ label: String(v.label) });
+    for (const [c, value] of [[m.llmCalls, backend.stats.calls], [m.llmFailures, backend.stats.failures], [m.llmSeconds, backend.stats.ms / 1000]]) {
+      c.reset();
+      c.inc(value ?? 0);
+    }
+    return registry.metrics();
   }
 
   return new Promise((resolve, reject) => {
