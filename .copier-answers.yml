@@ -1,5 +1,5 @@
 # Managed by Copier.
-_commit: v1.0.9
+_commit: v1.0.11
 _src_path: https://github.com/jlapenna/service-template.git
 automerge_workflows:
 - Image
