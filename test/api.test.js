@@ -133,24 +133,47 @@ test('a foreign Host header is refused (DNS rebinding)', async () => {
   assert.match(page.headers.get('content-security-policy'), /connect-src 'self'/);
 });
 
-// The public name in api.hosts is what a same-host proxy forwards, but it is a
-// header, not evidence: anything that reaches the port can send it (homelab#3931).
-test('healthz and metrics need the token on a public Host name', async () => {
-  const publicHost = 'Messages.Example.Test:443';
-  assert.equal(await rawGet('/healthz', publicHost), 401, 'a configured host is accepted, but is not trusted');
-  assert.equal(await rawGet('/metrics', 'messages.example.test'), 401);
-  const bearer = { Authorization: 'Bearer secret-token' };
-  assert.equal(await rawGet('/healthz', publicHost, bearer), 200);
-  assert.equal(await rawGet('/metrics', 'messages.example.test', bearer), 200);
-  // The loopback shape a same-host reverse proxy uses after it has verified its
-  // own caller (Homelab's edge rewrites Host: 127.0.0.1) still needs no token.
-  assert.equal(await rawGet('/healthz', '127.0.0.1:7373'), 200);
-  assert.equal(await rawGet('/metrics', 'localhost'), 200);
-  // The dashboard itself is still reachable on the public name: a browser has to
-  // be served the page that asks for the token. It carries no secrets.
-  assert.equal(await rawGet('/', publicHost), 200);
-  // A foreign Host is still refused outright, even with a valid token.
-  assert.equal(await rawGet('/healthz', 'evil.example', bearer), 421, 'the token does not excuse a foreign Host');
+// Trust for /healthz and /metrics comes from the socket, not the Host header:
+// anything that reaches the port can type any Host, loopback names included
+// (homelab#3931). A loopback peer is a same-host caller (the edge's scrape, the
+// deploy health gate); every other peer needs the token.
+const lanAddress = Object.values(os.networkInterfaces()).flat()
+  .find((i) => i && i.family === 'IPv4' && !i.internal)?.address;
+
+test('healthz and metrics need the token from a non-loopback peer', { skip: lanAddress ? false : 'no non-loopback IPv4 interface' }, async () => {
+  const wide = await startApi({
+    settings, bind: '0.0.0.0', port: 0, token: 'secret-token', hosts: ['messages.example.test'], db, store,
+    backend: { stats: { calls: 0, failures: 0, ms: 0 } },
+    health: async () => healthy, deliver: async () => ({ ok: true }), policy: globalThis.MessagesPolicy, log: () => {},
+  });
+  try {
+    const get = (target, pathname, host, headers = {}) =>
+      new Promise((resolve, reject) => {
+        const req = http.request({ host: target, port: wide.address().port, path: pathname, headers: { Host: host, ...headers } }, (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode));
+        });
+        req.on('error', reject);
+        req.end();
+      });
+    const bearer = { Authorization: 'Bearer secret-token' };
+    // A non-loopback peer spoofing a loopback Host still needs the token.
+    assert.equal(await get(lanAddress, '/healthz', '127.0.0.1'), 401, 'a loopback Host header is not a loopback peer');
+    assert.equal(await get(lanAddress, '/metrics', 'localhost:7373'), 401);
+    assert.equal(await get(lanAddress, '/healthz', 'messages.example.test'), 401, 'a configured host is accepted, but is not trusted');
+    assert.equal(await get(lanAddress, '/metrics', 'messages.example.test', bearer), 200);
+    assert.equal(await get(lanAddress, '/healthz', 'messages.example.test', bearer), 200);
+    // The dashboard page carries no data and stays reachable.
+    assert.equal(await get(lanAddress, '/', 'messages.example.test'), 200);
+    // A foreign Host is still refused, even with a valid token.
+    assert.equal(await get(lanAddress, '/healthz', 'evil.example', bearer), 421, 'the token does not excuse a foreign Host');
+    // A loopback peer (the edge scrape rewrites Host to 127.0.0.1, or forwards the
+    // public name) needs no token.
+    assert.equal(await get('127.0.0.1', '/metrics', '127.0.0.1'), 200);
+    assert.equal(await get('127.0.0.1', '/healthz', 'messages.example.test'), 200);
+  } finally {
+    wide.close();
+  }
 });
 
 test('the dashboard is served at / and /api needs the token', async () => {

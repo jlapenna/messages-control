@@ -8,7 +8,7 @@ import { eventDetails, heldForReview, undoTarget } from './event-details.js';
 
 // The watcher's local HTTP API, on 127.0.0.1 only.
 //   GET  /healthz         200 when paired and the page answers, else 503; names the running commit
-//                        (no token on a loopback Host name, token on a public api.hosts name)
+//                        (no token from a loopback peer, token from anywhere else)
 //   GET  /metrics         Prometheus text (same rule as /healthz)
 //   GET  /                the dashboard (asks for the token in the browser)
 //   GET  /api/status, /api/events?since&limit, /api/events/:id, /api/review, /api/policies, /api/verdicts
@@ -65,16 +65,18 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
   // the bind address, and api.hosts from the config (a reverse proxy's public
   // name, the tailnet name). A browser sent here by DNS rebinding carries the
   // attacker's Host and is refused.
-  const LOOPBACK_NAMES = ['127.0.0.1', 'localhost', '[::1]', '::1'];
   const hostName = (req) => String(req.headers.host ?? '').toLowerCase().replace(/:\d+$/, '');
-  const allowed = new Set([...LOOPBACK_NAMES, String(bind ?? '').toLowerCase(), ...hosts.map((h) => String(h).toLowerCase())]);
+  const allowed = new Set(['127.0.0.1', 'localhost', '[::1]', '::1', String(bind ?? '').toLowerCase(), ...hosts.map((h) => String(h).toLowerCase())]);
   const hostOk = (req) => allowed.has(hostName(req));
-  // A loopback Host name is what a same-host caller sends: a reverse proxy that
-  // has verified its own caller (the Homelab edge rewrites `Host: 127.0.0.1`
-  // for its scrape) or the deploy health gate. A public name from api.hosts
-  // proves nothing about who is asking: any process that can open a socket to
-  // this port can put that name in a request.
-  const localHost = (req) => LOOPBACK_NAMES.includes(hostName(req));
+  // Trust comes from the connection, never from a header: a request skips the
+  // token for /healthz and /metrics only when its socket is loopback, which
+  // only a same-host caller has (the Homelab edge's scrape, the deploy health
+  // gate). Any Host value, loopback names included, can be typed by whoever
+  // reaches the port (homelab#3931).
+  const loopbackPeer = (req) => {
+    const addr = String(req.socket?.remoteAddress ?? '');
+    return addr === '::1' || /^(::ffff:)?127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(addr);
+  };
 
   const authorized = (req) => {
     const given = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
@@ -101,13 +103,13 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
   async function handle(req, res) {
     if (!hostOk(req)) return send(res, 421, { error: 'unexpected Host' });
     const url = new URL(req.url, 'http://localhost');
-    // Health and metrics answer without the token only on a loopback Host name.
-    // On a public api.hosts name they need the token like /api/*: that name
-    // alone used to hand the pairing state and message counters to any
-    // process that could reach the port (homelab#3931).
+    // Health and metrics answer without the token only to a loopback peer.
+    // Anyone else needs the token like /api/*: a configured Host name alone
+    // used to hand the pairing state and message counters to any process that
+    // could reach the port (homelab#3931).
     if (req.method === 'GET' && (url.pathname === '/healthz' || url.pathname === '/metrics')) {
-      if (!localHost(req) && !authorized(req)) {
-        return send(res, 401, { error: 'bearer token required for healthz and metrics on a public Host name' });
+      if (!loopbackPeer(req) && !authorized(req)) {
+        return send(res, 401, { error: 'bearer token required for healthz and metrics from a non-loopback peer' });
       }
       if (url.pathname === '/healthz') {
         // commit: the source revision this process runs, so a deployment can
