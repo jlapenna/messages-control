@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   image:
-    name: Build service image
+    name: 'verify'
     # Homelab CI lanes have no Docker daemon; GitHub-hosted runners do.
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -32,18 +32,5 @@ jobs:
         with:
           tool: gitleaks
           tool-source: install
-      # Pull requests scan their own commits, pushes the pushed range, and a
-      # manual run the whole history. Gitleaks reads .gitleaks.toml itself.
       - name: Scan for secrets
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-          range=()
-          if [[ "$EVENT" != workflow_dispatch && -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]] &&
-            git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-            range=(--log-opts="$BASE_SHA..$HEAD_SHA")
-          fi
-          gitleaks detect --source . "${range[@]}" --no-banner --redact
+        run: gitleaks detect --source . --log-opts=--all --no-banner --redact

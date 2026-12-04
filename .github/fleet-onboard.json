@@ -3,12 +3,14 @@
   "ci-workflow": [
     "ci.yml"
   ],
+  "gitleaks-full-history": true,
   "ci-checks": [
     "test"
   ],
   "profile": "service",
   "image": "messages-control/messages-control",
   "deploy-target": "messages-control",
+  "image-job-name": "verify",
   "image-check": "tools/check-image.sh",
   "publish-inline": true
 }
