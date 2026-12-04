@@ -59,7 +59,7 @@ test('metrics is Prometheus text and needs no token', async () => {
   assert.match(text, /^messages_control_events_total\{outcome="blocked"\} 1$/m);
   assert.match(text, /^messages_control_verdicts\{label="spam"\} 1$/m);
   assert.match(text, /^messages_control_llm_calls_total 3$/m);
-  assert.match(text, /^messages_control_llm_seconds_total 1\.500$/m);
+  assert.match(text, /^messages_control_llm_seconds_total 1\.5$/m);
   assert.match(text, /^messages_control_dry_run 1$/m);
   assert.match(text, /^messages_control_last_scan_timestamp_seconds 1700000000$/m);
   assert.match(text, /^# HELP messages_control_digest_scheduled .*digest\.time/m);
