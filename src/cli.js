@@ -89,7 +89,7 @@ owner-only) or MESSAGES_CONTROL_API_KEY in the environment.
 While running, http://127.0.0.1:7373/ serves /healthz and /metrics
 (Prometheus) openly and the dashboard + /api/* behind api.token.
 "notify" in the config: { "telegram": { "token", "chatId" }, "command": "...",
-"events": [...] } — actions, pairing approvals, failures and digests go there.
+"events": [...] } — actions, pairing approvals and digests go there.
 Exit codes: ${EXIT_UNPAIRED} = not paired (run pair --headed).
 To unpair, delete the profile directory under the state dir.`;
 
@@ -493,11 +493,10 @@ async function main() {
     process.exit(code);
   };
   let failing = false;
-  const fatal = async (event, message, code) => {
+  const fatal = async (message, code) => {
     if (exiting || failing) return; // our own shutdown closes the browser too
     failing = true;
     console.error(message);
-    await sendNotification(settings, event, message).catch((err) => console.warn('notify failed:', err.message));
     return shutdown(code);
   };
   process.on('SIGINT', () => shutdown());
@@ -539,10 +538,7 @@ async function main() {
         console.warn('message not recorded:', err.message);
       }
     },
-    onFailing: (message) => {
-      console.error(message);
-      notify(settings, 'llm-failing', message);
-    },
+    onFailing: (message) => console.error(message),
     onRecovered: () => console.log('LLM endpoint answering again'),
   });
   // Typing into the compose box: the page only sends on trusted input
@@ -680,7 +676,7 @@ async function main() {
       if ((await waitForState(page).catch(() => null)) === 'paired') return;
     }
     if (!flags.headed && command !== 'pair') {
-      await fatal('unpaired', 'Not paired with the phone. Run: messages-control pair --headed', EXIT_UNPAIRED);
+      await fatal('Not paired with the phone. Run: messages-control pair --headed', EXIT_UNPAIRED);
       return;
     }
     console.log('This browser profile is not paired with the phone.');
@@ -775,7 +771,7 @@ async function main() {
       // A dead browser or crashed page answers nothing useful again: exit so
       // the service manager restarts a fresh one.
       if (/closed|crashed|Target page, context or browser/i.test(err.message)) {
-        await fatal('browser-closed', `The browser is gone (${err.message.split('\n')[0]}).`, EXIT_ERROR);
+        await fatal(`The browser is gone (${err.message.split('\n')[0]}).`, EXIT_ERROR);
         return;
       }
       console.warn('recovery failed:', err.message);
@@ -794,8 +790,8 @@ async function main() {
     if (busy) return;
     await page.reload({ waitUntil: 'domcontentloaded' }).catch((err) => console.warn('reload failed:', err.message));
   }, reloadEvery);
-  page.on('crash', () => fatal('crash', 'The browser page crashed.', EXIT_ERROR));
-  context.on('close', () => fatal('browser-closed', 'The browser closed.', EXIT_ERROR));
+  page.on('crash', () => fatal('The browser page crashed.', EXIT_ERROR));
+  context.on('close', () => fatal('The browser closed.', EXIT_ERROR));
   setInterval(mend, 30000);
   await new Promise(() => {});
 }

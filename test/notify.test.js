@@ -22,13 +22,13 @@ test('slack needs a token and a channel', () => {
 test('slack text goes to chat.postMessage with the bot token', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => (calls.push({ url, init }), new Response('{"ok":true,"ts":"1.2"}'));
-  const res = await notify({ notify: { slack: { token: 'xoxb-1', channel: 'C1' } } }, 'unpaired', 'pair again', { fetchImpl });
+  const res = await notify({ notify: { slack: { token: 'xoxb-1', channel: 'C1' } } }, 'pairing-approval', 'tap the emoji', { fetchImpl });
   assert.deepEqual(res, [true]);
   assert.equal(calls[0].url, 'https://slack.com/api/chat.postMessage');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer xoxb-1');
   const body = JSON.parse(calls[0].init.body);
   assert.equal(body.channel, 'C1');
-  assert.equal(body.text, '*Messages Control \u2014 unpaired*\npair again');
+  assert.equal(body.text, '*Messages Control \u2014 pairing-approval*\ntap the emoji');
 });
 
 test('a slack ok:false answer is a failed notification, not a thrown error', async () => {
@@ -47,6 +47,13 @@ test('events can be limited', () => {
   assert.equal(wanted({}, 'action'), true);
   assert.equal(wanted({ notify: { events: ['digest'] } }, 'action'), false);
   assert.equal(wanted({ notify: { events: ['digest'] } }, 'digest'), true);
+});
+
+test('operational faults are never notifications, even when listed', () => {
+  for (const event of ['unpaired', 'llm-failing', 'crash', 'browser-closed']) {
+    assert.equal(wanted({}, event), false);
+    assert.equal(wanted({ notify: { events: [event] } }, event), false);
+  }
 });
 
 test('telegram text goes to sendMessage as JSON', async () => {
