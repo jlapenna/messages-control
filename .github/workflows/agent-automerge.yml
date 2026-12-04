@@ -1,4 +1,4 @@
-# fleet-onboard: managed by jlapenna/agent-lcars tools/fleet-onboard.mjs. Re-run it to refresh; delete this line to own the file locally.
+# Managed by Copier.
 name: Agent PR Auto-Merge
 
 # Thin caller of jlapenna/agent-lcars' fleet-published
@@ -23,7 +23,7 @@ on:
   # last one succeeds. The reusable admits only successful same-repository
   # pull_request runs.
   workflow_run:
-    workflows: [Image, CI, validate, gitleaks, ruleset]
+    workflows: ["Image", "CI", "validate", "gitleaks", "ruleset"]
     types: [completed]
   # Daily backstop, not a poll: a review thread resolved after checks went
   # green, a late arm, mergeability still UNKNOWN when an event's sweep ran,

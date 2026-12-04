@@ -35,6 +35,17 @@ operations, installation, credentials, releases or deployments. The owning
 workflow and explicit request determine those actions. Check documentation and
 skill structure without claiming unobserved runtime behavior.
 
+<!-- service-template:begin -->
+
+## Homelab service convention
+
+This repository owns a Homelab service. Load
+[repo-tools:service-repo](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/service-repo/SKILL.md)
+before changing how the repository builds, publishes, deploys, authenticates,
+stores state, schedules work or is monitored.
+
+<!-- service-template:end -->
+
 <!-- fleet-onboard:begin -->
 
 ## Agent fleet membership
