@@ -28,19 +28,18 @@ jobs:
           fetch-depth: 0
       - name: Install checksum-verified Gitleaks
         env:
-          # renovate: datasource=github-releases depName=gitleaks/gitleaks
-          GITLEAKS_VERSION: 8.30.1
+          # renovate-sha256: datasource=github-release-attachments depName=gitleaks/gitleaks
+          GITLEAKS_VERSION: v8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
         run: |
           set -euo pipefail
           audit_dir="$(mktemp -d)"
-          asset="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
-          curl --fail --silent --show-error --location "$url/$asset" -o "$audit_dir/$asset"
-          curl --fail --silent --show-error --location "$url/gitleaks_${GITLEAKS_VERSION}_checksums.txt" -o "$audit_dir/checksums.txt"
-          # Exactly one checksum line must name the archive; verify against it.
-          (cd "$audit_dir" && grep -E "^[0-9a-f]{64}  ${asset}$" checksums.txt | sha256sum --check --strict)
-          tar -xzf "$audit_dir/$asset" -C "$audit_dir" gitleaks
-          test "$("$audit_dir/gitleaks" version)" = "$GITLEAKS_VERSION"
+          asset="gitleaks_${GITLEAKS_VERSION#v}_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location "https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VERSION}/$asset" -o "$audit_dir/gitleaks.tar.gz"
+          # The hash is pinned here, never fetched beside the archive.
+          echo "$GITLEAKS_SHA256  $audit_dir/gitleaks.tar.gz" | sha256sum --check --strict
+          tar -xzf "$audit_dir/gitleaks.tar.gz" -C "$audit_dir" gitleaks
+          test "$("$audit_dir/gitleaks" version)" = "${GITLEAKS_VERSION#v}"
           echo "$audit_dir" >> "$GITHUB_PATH"
       - name: Scan full Git history
         run: ./tools/scan-secrets.sh
