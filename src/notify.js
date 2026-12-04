@@ -2,13 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
-// Events a notification can be about. "action" is every block/trash/archive;
-// the rest are the things a person has to deal with.
-export const EVENTS = ['action', 'pairing-approval', 'unpaired', 'llm-failing', 'crash', 'browser-closed', 'digest'];
+// Events a notification can be about: "action" is every block/trash/archive,
+// "pairing-approval" the emoji to tap on the phone, "digest" the daily
+// summary. Operational faults (lost pairing, a failing classifier, a crashed
+// browser) are not notifications: /healthz, /metrics and the exit code report
+// them to whatever monitors the service.
+export const EVENTS = ['action', 'pairing-approval', 'digest'];
 
 // Config:
 //   "notify": {
-//     "events": ["pairing-approval", "unpaired", "llm-failing", "digest"],   (default: all)
+//     "events": ["pairing-approval", "digest"],                              (default: all)
 //     "telegram": { "token": "...", "chatId": "..." },
 //     "slack": { "token": "xoxb-...", "channel": "C0123456789" },            (chat.postMessage; text only)
 //     "command": "telegram-send \"$MC_MESSAGE\""                             (MC_EVENT, MC_MESSAGE, MC_PHOTO)
@@ -23,6 +26,7 @@ export function channels(settings) {
 }
 
 export function wanted(settings, event) {
+  if (!EVENTS.includes(event)) return false;
   const list = settings.notify?.events;
   return !Array.isArray(list) || list.includes(event);
 }
