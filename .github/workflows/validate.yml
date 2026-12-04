@@ -15,7 +15,13 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # The job key composes the required check name "validate / repository
-  # validation" (docs/published-actions.md in jlapenna/agent-lcars).
-  validate:
+  repository:
     uses: jlapenna/agent-lcars/.github/workflows/repo-validation.yml@main # latest
+
+  # Keep the required check "validate / repository validation" for both jobs.
+  validate:
+    needs: repository
+    if: ${{ !cancelled() }}
+    uses: jlapenna/service-template/.github/workflows/template-validation.yml@main
+    with:
+      repository-validation: ${{ needs.repository.result }}
