@@ -2,7 +2,8 @@
 # fleet-onboard: managed by jlapenna/agent-lcars tools/fleet-onboard.mjs. Re-run it to refresh; delete this line to own the file locally.
 set -e
 
-# The public repo-tools worktree guard. @jlapenna/repo-tools is a
-# devDependency, so Husky finds the command on node_modules/.bin.
+# The public repo-tools worktree guard. Husky puts node_modules/.bin on PATH,
+# and the @jlapenna/repo-tools devDependency installs the command there, so a
+# checkout missing it fails closed instead of skipping the guard.
 refs="$(cat)"
 printf '%s\n' "$refs" | repo-require-worktree pushes

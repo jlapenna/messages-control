@@ -1,24 +1,16 @@
-name: Publish
-# Builds main into the internal registry and asks Homelab to deploy it
-# (homelab docs/service-containers.md).
-#
-# After CI passes on a push to main, the `publish` job runs on this
-# repository's own messages-control-publish ARC lane. Its job-started hook
-# admits only this file on refs/heads/main. The lane mounts the
-# messages-control-publisher registry account, which can push only
-# messages-control/*. Homelab's service-image-publisher.sh (shipped in the
-# lane, not this repository) builds this commit through an on-demand BuildKit
-# Pod. It pushes
-# docker-registry.lan.jlapenna.net/messages-control/messages-control:sha-<12>
-# and promotes it to :latest; the previous :latest becomes :latest-previous.
-#
-# `deploy` then dispatches Homelab's service-deploy.yml with the agent-lcars
-# App (Actions write on jlapenna/homelab only). Homelab's controller deploys
-# :latest on Laforge and requires /healthz to report this commit. If that
-# check fails, it rolls :latest back.
+# fleet-onboard: managed by jlapenna/agent-lcars tools/fleet-onboard.mjs. Re-run it to refresh; delete this line to own the file locally.
+name: publish
+
+# After CI succeeds on a push to main, build that commit on this repository's
+# messages-control-publish lane with Homelab's service-image-publisher.sh, push
+# docker-registry.lan.jlapenna.net/messages-control/messages-control:sha-<12> and promote it
+# to :latest, then request Homelab's service-deploy.yml for
+# messages-control. The lane's job-started hook admits only this file on
+# main (Homelab docs/service-containers.md).
+
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: ["CI"]
     types: [completed]
     branches: [main]
   # Re-publish and re-deploy the current main by hand.
@@ -27,35 +19,40 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: publish
-  cancel-in-progress: false
-
 jobs:
+  # Public repository: Homelab's private service-publish.yml cannot be called
+  # from here, so its jobs are generated inline.
   publish:
+    name: Publish messages-control/messages-control
+    # workflow_run runs on the default-branch tip, which may be newer than the
+    # commit CI verified; publish only when both are the same revision.
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push'))
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_sha == github.sha))
+    # Job-scoped, so a skipped run never displaces a queued eligible one.
+    concurrency:
+      group: service-image-publication
+      cancel-in-progress: false
     runs-on: [messages-control-publish]
-    timeout-minutes: 90
+    timeout-minutes: 120
     outputs:
       revision: ${{ steps.publish.outputs.revision }}
       digest: ${{ steps.publish.outputs.digest }}
     steps:
-      # Build the commit CI verified, not whatever main's tip is when this job
-      # finally starts behind a queued lane job. workflow_dispatch has no
-      # workflow_run context, so it falls back to the dispatched main commit.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Build and promote the image
+      - name: Build, scan and promote the image
         id: publish
         run: bash /etc/homelab-runner-hooks/service-image-publisher.sh --image messages-control/messages-control
 
   deploy:
+    name: Request the deployment
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -69,24 +66,15 @@ jobs:
           owner: jlapenna
           repositories: homelab
           permission-actions: write
-      - name: Request the deploy
+      - name: Request the deployment
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
+          TARGET: messages-control
           REVISION: ${{ needs.publish.outputs.revision }}
           REQUEST_ID: messages-control-${{ github.run_id }}-${{ github.run_attempt }}
+        # gh prints the created run's URL, so no polling for it.
         run: |
           set -euo pipefail
-          gh workflow run service-deploy.yml -R jlapenna/homelab --ref main \
-            -f target=messages-control -f request_id="$REQUEST_ID"
-          for _ in $(seq 24); do
-            id="$(gh run list -R jlapenna/homelab -w service-deploy.yml -e workflow_dispatch -L 30 \
-              --json databaseId,displayTitle \
-              --jq "map(select(.displayTitle | endswith(\" request=${REQUEST_ID}\"))) | .[0].databaseId // empty")"
-            if [ -n "$id" ]; then
-              echo "Requested the deploy of ${REVISION}: https://github.com/jlapenna/homelab/actions/runs/${id}" | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::The service-deploy.yml run for request=${REQUEST_ID} did not appear in jlapenna/homelab within 120s."
-          exit 1
+          url="$(gh workflow run service-deploy.yml -R jlapenna/homelab --ref main \
+            -f target="$TARGET" -f request_id="$REQUEST_ID")"
+          echo "Requested the deploy of ${REVISION}: ${url}" | tee -a "$GITHUB_STEP_SUMMARY"

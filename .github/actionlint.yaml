@@ -1,4 +1,8 @@
+# fleet-onboard: managed by jlapenna/agent-lcars tools/fleet-onboard.mjs. Re-run it to refresh; delete this line to own the file locally.
+# This repository's Homelab runner scale-set labels. Declaring them lets
+# actionlint accept them, and makes agent-lcars' repo-validation.yml reject any
+# job that pairs one with `self-hosted`: a scale set matches only its own
+# name, so that combination never schedules.
 self-hosted-runner:
-  # Homelab ARC lane (homelab docs/k3s.md#service-publish-lanes).
   labels:
     - messages-control-publish

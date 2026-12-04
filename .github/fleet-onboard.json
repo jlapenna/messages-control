@@ -1,0 +1,14 @@
+{
+  "repo": "jlapenna/messages-control",
+  "ci-workflow": [
+    "ci.yml"
+  ],
+  "ci-checks": [
+    "test"
+  ],
+  "profile": "service",
+  "image": "messages-control/messages-control",
+  "deploy-target": "messages-control",
+  "image-check": "tools/check-image.sh",
+  "publish-inline": true
+}

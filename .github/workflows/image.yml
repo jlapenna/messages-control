@@ -1,45 +1,36 @@
-name: Image
-# Verifies that the image builds and keeps its configuration contract. It
-# pushes nothing: the deployed image is built from main by publish.yml on this
-# repository's own Homelab publish lane and pushed to the internal registry
-# (docker-registry.lan.jlapenna.net/messages-control/messages-control).
+# fleet-onboard: managed by jlapenna/agent-lcars tools/fleet-onboard.mjs. Re-run it to refresh; delete this line to own the file locally.
+name: image
+
+# Builds the production image on every pull request and main push, so a
+# Dockerfile break fails before merge rather than at publication. It pushes
+# nothing: publish.yml builds main on the messages-control-publish lane.
+
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-permissions:
-  contents: read
 jobs:
-  verify:
-    # The k3s ARC lanes have no Docker daemon; this check loads the image
-    # into a local one.
+  image:
+    name: Build service image
+    # Homelab CI lanes have no Docker daemon; GitHub-hosted runners do.
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/build-push-action@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          context: .
-          load: true
-          push: false
-          tags: messages-control:verify
-          build-args: SOURCE_REVISION=${{ github.sha }}
-      - name: Verify persistent container configuration
-        run: ./tools/check-container-config.sh messages-control:verify
-      - name: Verify the image reports its source revision
-        env:
-          EXPECTED: ${{ github.sha }}
-        run: |
-          actual="$(docker run --rm --entrypoint node messages-control:verify --input-type=module \
-            -e 'import { sourceRevision } from "./src/version.js"; console.log(sourceRevision("/app"));')"
-          [ "$actual" = "$EXPECTED" ] || { echo "::error::image reports ${actual}, expected ${EXPECTED}"; exit 1; }
-      - name: Verify Playwright can find its bundled Chromium
-        run: |
-          docker run --rm --entrypoint node messages-control:verify --input-type=module \
-            -e 'import { accessSync, constants } from "node:fs"; import { chromium } from "playwright"; accessSync(chromium.executablePath(), constants.X_OK);'
+          persist-credentials: false
+      - name: Build the image
+        run: docker build --build-arg "SOURCE_REVISION=${GITHUB_SHA}" -f Dockerfile -t messages-control:verify .
+      # Repository-owned image contract: called with the tag and the commit
+      # the image must report.
+      - name: Verify the image
+        run: bash tools/check-image.sh messages-control:verify "$GITHUB_SHA"

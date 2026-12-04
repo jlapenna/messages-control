@@ -23,7 +23,7 @@ on:
   # last one succeeds. The reusable admits only successful same-repository
   # pull_request runs.
   workflow_run:
-    workflows: [Image, CI, validate, gitleaks, ruleset]
+    workflows: [CI, validate, gitleaks, ruleset, image]
     types: [completed]
   # Daily backstop, not a poll: a review thread resolved after checks went
   # green, a late arm, mergeability still UNKNOWN when an event's sweep ran,
@@ -60,6 +60,6 @@ jobs:
       app-token-enabled: true
       app-client-id: ${{ vars.AGENT_LCARS_CLIENT_ID }}
       # Glue work must never queue behind a long agent session.
-      runs-on: '["ubuntu-latest"]'
+      runs-on: '["ubuntu-slim"]'
     secrets:
       APP_PRIVATE_KEY: ${{ secrets.AGENT_LCARS_PRIVATE_KEY }}

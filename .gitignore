@@ -15,3 +15,4 @@ pairing-emoji.png
 /.agents/skills/modern-web-guidance/
 /.agents/skills/chrome-extensions/
 /.agents/skills/.sync-*/
+infra/github-ruleset/.terraform/
