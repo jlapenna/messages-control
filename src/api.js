@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { timingSafeEqual } from 'node:crypto';
 import { Counter, Gauge, Registry } from '@prometheus-io/client';
 import { eventDetails, heldForReview, undoTarget } from './event-details.js';
+import { digestText, parseSince } from './digest.js';
 
 // The watcher's local HTTP API, on 127.0.0.1 only.
 //   GET  /healthz         200 when paired and the page answers, else 503; names the running commit
@@ -18,6 +19,7 @@ import { eventDetails, heldForReview, undoTarget } from './event-details.js';
 //   GET  /api/threads/:id/messages?limit                      one conversation, opened (marks it read)
 //   POST /api/act {id, action}, /api/undo {event}, /api/scan {includeSeen, checkPictures, trashSpam, processAll}
 //   POST /api/send {thread | to, text}                         sends a text now (dry run does not apply)
+//   POST /api/digest {since}                                   sends the digest now to the notify channels
 // /api/* needs "Authorization: Bearer <api.token>".
 const DASHBOARD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dashboard.html');
 const START = Date.now();
@@ -42,7 +44,7 @@ export function sendRequest(body) {
   return { thread, to, text };
 }
 
-export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = [], db, store, backend, health, deliver, messageEvents = null, policy, commit = null, log = console.log }) {
+export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = [], db, store, backend, health, deliver, messageEvents = null, policy, commit = null, notify = null, log = console.log }) {
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       send(res, 500, { error: err.message });
@@ -193,6 +195,23 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
           const r = await deliver({ type: 'sendMessage', ...request });
           if (!r) return send(res, 409, { ok: false, error: 'no answer from the page' });
           return send(res, r.ok ? 200 : /not in the loaded/.test(r.error ?? '') ? 404 : 409, r);
+        }
+        case '/api/digest': {
+          // An on-demand digest through the configured notify channels. It
+          // leaves the scheduled digest's metrics alone, like `digest --send`.
+          if (!notify) return send(res, 503, { ok: false, error: 'notifications are not available in this watcher' });
+          let since;
+          try {
+            since = parseSince(body.since ?? '24h');
+          } catch {
+            return send(res, 400, { ok: false, error: 'since wants a number and h, d or m, e.g. "24h"' });
+          }
+          const now = Date.now();
+          const sent = await notify(settings, 'digest', digestText(db, { since: now - since, now }));
+          const delivered = sent.filter(Boolean).length;
+          if (!sent.length) return send(res, 409, { ok: false, error: 'no notify channel takes the digest', delivered: 0, total: 0 });
+          const ok = delivered === sent.length;
+          return send(res, ok ? 200 : 502, { ok, delivered, total: sent.length });
         }
         case '/api/scan': {
           const opts = Object.fromEntries(['includeSeen', 'checkPictures', 'trashSpam', 'processAll'].map((k) => [k, !!body[k]]));
