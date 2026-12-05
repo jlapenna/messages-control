@@ -272,3 +272,41 @@ test('undo carries the selected historical preview to the page for its audit res
   assert.equal(response.status, 200);
   assert.equal(delivered.at(-1).text, 'Action preview');
 });
+
+test('digest sends the summary through the notify channels on request', async () => {
+  const calls = [];
+  let answer = [true];
+  const digestServer = await startApi({
+    settings, port: 0, token: 'secret-token', db, store, backend: { stats: {} },
+    health: async () => healthy, deliver: async () => ({ ok: true }), policy: globalThis.MessagesPolicy,
+    notify: async (s, event, text) => (calls.push({ event, text }), answer), log: () => {},
+  });
+  const at = `http://127.0.0.1:${digestServer.address().port}`;
+  const post = (body, headers = auth) => fetch(`${at}/api/digest`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const lastDigest = db.getMeta('lastDigest');
+  try {
+    assert.equal((await post({}, {})).status, 401, 'the digest needs the token');
+    assert.equal((await post({ since: 'yesterday' })).status, 400);
+    assert.equal(calls.length, 0);
+    let res = await post({ since: '7d' });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true, delivered: 1, total: 1 });
+    assert.equal(calls.at(-1).event, 'digest');
+    assert.match(calls.at(-1).text, /^Messages Control, last 7 days: \d+ blocked/);
+    answer = [true, false];
+    res = await post({});
+    assert.equal(res.status, 502);
+    assert.deepEqual(await res.json(), { ok: false, delivered: 1, total: 2 });
+    answer = [];
+    res = await post({});
+    assert.equal(res.status, 409, 'no channel is not a success');
+    assert.deepEqual(db.getMeta('lastDigest'), lastDigest, 'an on-demand digest leaves the scheduled digest metrics alone');
+  } finally {
+    digestServer.close();
+  }
+});
+
+test('digest is unavailable without a notifier', async () => {
+  const res = await fetch(`${base}/api/digest`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(res.status, 503);
+});

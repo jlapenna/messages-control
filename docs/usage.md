@@ -136,7 +136,10 @@ to alert on.
 
 `messages-control digest [--since 7d] [--send]` summarises the events
 table: counts, each action with the model's reason, what dry run held,
-errors (manual CLI runs do not alter scheduled digest metrics). To send a
+errors (manual CLI runs do not alter scheduled digest metrics). `POST /api/digest {"since": "24h"}` sends the same digest now through the
+running watcher (`since` defaults to `24h`) and answers `{ok, delivered,
+total}`: 409 when no channel takes the digest, 502 when a channel failed. Like
+the CLI, it leaves the scheduled digest metrics alone. To send a
 daily digest automatically from the watcher, set `"digest": { "time": "08:00" }`
 (with optional `"timeZone"`, e.g. `"America/Los_Angeles"`) in `config.json`, or
 pass `--digest 08:00` to `install-service`.
@@ -184,7 +187,8 @@ container, and firewall the port to that proxy.
   saved preview, review and undo it in Google Messages instead.
 - `/api/status`, `/api/events?since&limit`, `/api/events/:id`, `/api/review`, `/api/policies`,
   `/api/verdicts`; `POST /api/act {id, action}`, `POST /api/undo {event}`,
-  `POST /api/scan {includeSeen, checkPictures, trashSpam, processAll}` —
+  `POST /api/scan {includeSeen, checkPictures, trashSpam, processAll}`,
+  `POST /api/digest {since}` —
   all behind `Authorization: Bearer <api.token>`. The token is generated on
   the first run and written to the config; the dashboard asks for it once.
 - `/api/messages`, `/api/messages/stream`, `/api/threads`,
