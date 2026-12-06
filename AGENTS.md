@@ -74,10 +74,3 @@ and applied by the Homelab executor, never by hand in the GitHub UI.
 <!-- fleet-onboard:end -->
 
 In this repository the setup step is `./tools/setup-worktree.sh`.
-
-Claude Code cloud session: before installing dependencies, call the
-session's `add_repo` tool for `jlapenna/repo-tools` with
-`access: "push"`. The session's GitHub proxy serves a source tarball only
-for an attached repository, so `pnpm install` otherwise fails with
-`ERR_PNPM_FETCH_403` on `codeload.github.com`. Read access does not attach
-it, and no network setting lifts the block.
