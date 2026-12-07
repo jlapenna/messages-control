@@ -30,6 +30,7 @@ fresh review. Verified Renovate updates are approved without a review run.
 npm test
 npx playwright install chromium
 npm run test:integration
+xvfb-run -a node --test test/integration/remote-display.mjs
 npm ci --prefix desktop --ignore-scripts
 npm run test:desktop
 ```
