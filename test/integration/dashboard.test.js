@@ -31,9 +31,10 @@ test('view the original message before an explicit undo, without acting during r
   db.recordEvent({ time: time + 1, threadId: 'sample', name: 'Sample sender', label: 'undo', rule: 'undo', outcome: 'unblocked' });
   store.set({ verdicts: { sample: { label: 'ok', text: 'A newer message, not the original.' } } });
   const delivered = [];
+  let paired = false;
   const server = await startApi({
-    settings: { ...DEFAULTS, mode: 'spam', dryRun: false }, port: 0, token: 'fixture-token', db, store,
-    backend: { stats: { calls: 0, failures: 0, ms: 0 } }, health: async () => ({ ok: true, paired: true }),
+    settings: { ...DEFAULTS, mode: 'spam', dryRun: false, api: { pairingOrigin: 'https://display.example' } }, port: 0, token: 'fixture-token', db, store,
+    backend: { stats: { calls: 0, failures: 0, ms: 0 } }, health: async () => ({ ok: paired, alive: true, paired, pairing: !paired }),
     policy: globalThis.MessagesPolicy, log: () => {},
     deliver: async (msg) => {
       delivered.push(msg);
@@ -65,6 +66,12 @@ test('view the original message before an explicit undo, without acting during r
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto('https://messages.lan.jlapenna.net/');
     await page.locator('[data-view="1"]').waitFor();
+    const signIn = page.getByRole('link', { name: 'Sign in to Google Messages' });
+    await signIn.waitFor();
+    assert.equal(await signIn.getAttribute('href'), '/login');
+    paired = true;
+    await page.locator('#refresh').click();
+    await signIn.waitFor({ state: 'hidden' });
     assert.equal(await page.title(), 'Messages Control');
     assert.equal(await page.locator('#events .label.review').count(), 0);
     assert.ok(!(await page.locator('#events').innerText()).includes('[review]'));

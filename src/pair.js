@@ -87,7 +87,7 @@ function googleStage(url) {
 // person to match an emoji in the phone's app. No window is needed: the emoji
 // is saved as a picture (pairing-emoji.png in the state dir) and handed to
 // onApproval, and this waits for the phone. Returns true once the list shows.
-export async function resumePairing(page, { stateDir, timeout = 10 * 60000, onApproval = () => {}, onStage = () => {}, out = console.log } = {}) {
+export async function resumePairing(page, { stateDir, timeout = 10 * 60000, interactive = false, onApproval = () => {}, onStage = () => {}, out = console.log } = {}) {
   onStage('sign_in');
   const signIn = page.getByRole('button', { name: /^(sign in|continue as .+)$/i }).first();
   // The welcome page shows its button once it has looked up the session.
@@ -105,7 +105,7 @@ export async function resumePairing(page, { stateDir, timeout = 10 * 60000, onAp
   const messagesOrigin = new URL(MESSAGES_URL).origin;
   const end = Date.now() + timeout;
   let announced = false;
-  while (Date.now() < end) {
+  while (interactive || Date.now() < end) {
     if ((await pairingState(page)) === 'paired') return true;
     // Only report fixed labels. Google redirects can contain account identifiers.
     const url = new URL(page.url());
@@ -115,11 +115,14 @@ export async function resumePairing(page, { stateDir, timeout = 10 * 60000, onAp
       onStage(google);
     } else if (await account.isVisible().catch(() => false)) {
       onStage('account_chooser');
-      try {
-        await account.click();
-      } catch {
-        onStage('account_click_failed');
-        return false;
+      // After the automatic attempt, the owner controls the browser.
+      if (Date.now() < end) {
+        try {
+          await account.click();
+        } catch {
+          onStage('account_click_failed');
+          return false;
+        }
       }
     } else if (google) {
       onStage(google);

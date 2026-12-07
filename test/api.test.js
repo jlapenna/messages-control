@@ -35,6 +35,26 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const auth = { Authorization: 'Bearer secret-token' };
 after(() => { server.close(); db.close(); });
 
+test('login only redirects to a configured HTTPS origin and drops incoming parameters', async () => {
+  const redirect = { redirect: 'manual' };
+  assert.equal((await fetch(base + '/login', redirect)).status, 404);
+  for (const pairingOrigin of ['https://display.example', 'http://display.example', 'https://user@display.example', 'https://display.example/?key=value', 'javascript:alert(1)']) {
+    const s = await startApi({ settings: { ...settings, api: { pairingOrigin } }, port: 0, log: () => {} });
+    try {
+      const response = await fetch(`http://127.0.0.1:${s.address().port}/login?next=https://other.example`, redirect);
+      if (pairingOrigin === 'https://display.example') {
+        assert.equal(response.status, 302);
+        assert.equal(response.headers.get('location'), 'https://display.example/');
+        assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+      } else {
+        assert.equal(response.status, 404);
+      }
+    } finally {
+      s.close();
+    }
+  }
+});
+
 test('healthz follows the health check', async () => {
   let res = await fetch(`${base}/healthz`);
   assert.equal(res.status, 200);

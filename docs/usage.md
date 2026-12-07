@@ -286,8 +286,16 @@ suffix means Google opened a separate window. `loading_challenge` means the
 pairing page opened without a usable challenge. During `backoff`, the watcher
 log gives the last step and retry delay. Outside recovery the stage is `null`.
 
-If the Google session has expired, stop
-the service, run `messages-control pair --headed`, then restart the service.
+For a service with a private browser display, use `run --headed` and set
+`api.pairingOrigin` to the display's HTTPS origin, such as
+`https://sign-in.example.org`. The display must authenticate its owner separately.
+During recovery, **Sign in to Google Messages** opens the existing browser.
+You can also bookmark `/login` on the dashboard site. It redirects to the configured
+origin without passing API credentials or query parameters. Close the viewer tab
+after verification and leave the service browser running.
+
+Without a private display, if the Google session has expired, stop the service,
+run `messages-control pair --headed`, then restart the service.
 Do not open the same browser profile from two processes at once.
 
 Exit code `2` means pairing needs attention. The service restarts failures

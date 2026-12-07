@@ -45,6 +45,10 @@ export function sendRequest(body) {
 }
 
 export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = [], db, store, backend, health, deliver, messageEvents = null, policy, commit = null, notify = null, log = console.log }) {
+  // The viewer enforces its own owner login. Only redirect to a configured
+  // HTTPS origin, never a caller-supplied URL or a link containing credentials.
+  const viewer = URL.parse(settings.api?.pairingOrigin);
+  const login = viewer?.protocol === 'https:' && viewer.href === viewer.origin + '/' ? viewer.href : null;
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       send(res, 500, { error: err.message });
@@ -130,6 +134,10 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       return send(res, 200, fs.readFileSync(DASHBOARD, 'utf8'), 'text/html');
+    }
+    if (login && req.method === 'GET' && url.pathname === '/login') {
+      res.writeHead(302, { Location: login, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+      return res.end();
     }
     if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     if (!authorized(req)) return send(res, 401, { error: 'bearer token required (api.token in the config)' });
@@ -325,6 +333,7 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     const h = await health();
     return {
       ...h,
+      canSignIn: !!login && !!h.pairing && !h.paired && h.alive,
       mode: settings.mode,
       dryRun: settings.dryRun,
       spamAction: settings.spamAction,
