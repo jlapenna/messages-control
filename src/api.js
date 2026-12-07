@@ -8,7 +8,7 @@ import { eventDetails, heldForReview, undoTarget } from './event-details.js';
 import { digestText, parseSince } from './digest.js';
 
 // The watcher's local HTTP API, on 127.0.0.1 only.
-//   GET  /healthz         200 when paired and the page answers, else 503; names the running commit
+//   GET  /healthz         deployment health and running commit, including while waiting for the phone
 //                        (no token only from a loopback peer naming a loopback Host)
 //   GET  /metrics         Prometheus text (same rule as /healthz)
 //   GET  /                the dashboard (asks for the token in the browser)
@@ -122,7 +122,9 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
         // commit: the source revision this process runs, so a deployment can
         // require the build it just started (null when unknown).
         const h = await health();
-        return send(res, h.ok ? 200 : 503, { ...h, commit });
+        // Only a known pairing wait can stand in for a working watcher.
+        const ok = h.alive && (h.ok || h.pairing === true);
+        return send(res, ok ? 200 : 503, { ...h, ok, commit });
       }
       return send(res, 200, await metrics(), 'text/plain; version=0.0.4');
     }
@@ -132,6 +134,9 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     if (!authorized(req)) return send(res, 401, { error: 'bearer token required (api.token in the config)' });
 
+    if ((req.method === 'POST' || url.pathname.startsWith('/api/threads')) && !(await health()).ok) {
+      return send(res, 503, { ok: false, error: 'Messages watcher is not ready' });
+    }
     if (req.method === 'GET') {
       if (url.pathname === '/api/messages/stream') return stream(req, res, url);
       const threadMatch = /^\/api\/threads\/([^/]+)\/messages$/.exec(url.pathname);
@@ -341,7 +346,7 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
   const m = {
     up: gauge('messages_control_up', '1 while the watcher process runs.'),
     buildInfo: gauge('messages_control_build_info', 'Always 1; commit is the source revision this process runs ("unknown" when unknown).', ['commit']),
-    healthy: gauge('messages_control_healthy', '1 when paired and the page answers.'),
+    healthy: gauge('messages_control_healthy', '1 when paired and the watcher is loaded on a responsive page.'),
     paired: gauge('messages_control_paired', '1 when the browser profile is paired with the phone.'),
     dryRun: gauge('messages_control_dry_run', '1 when actions are only logged.'),
     lastScan: gauge('messages_control_last_scan_timestamp_seconds', 'When the page last finished a scan.'),

@@ -655,8 +655,17 @@ async function main() {
     const btn = page.getByRole('button', { name: /^(no thanks|not now|skip|got it|dismiss)$/i }).first();
     if (await btn.isVisible().catch(() => false)) await btn.click().catch(() => {});
   }
+  let pairing = false;
   async function ensurePaired() {
     if ((await waitForState(page)) === 'paired') return;
+    pairing = true;
+    try {
+      await requestPairing();
+    } finally {
+      pairing = false;
+    }
+  }
+  async function requestPairing() {
     // Headless: sign in again with the Google session and ask the phone to
     // approve (the emoji). The watcher keeps asking, with a fresh emoji each
     // round and the notifications spaced out, so a tap at any time heals it;
@@ -690,6 +699,26 @@ async function main() {
   await page.goto(MESSAGES_URL, { waitUntil: 'domcontentloaded' }).catch((err) => {
     if (!/ERR_ABORTED/.test(err.message)) throw err;
   });
+  // Pairing can wait indefinitely for the phone. Keep the API available throughout.
+  const apiConf = { ...settings.api };
+  if (command === 'run' && apiConf.port > 0) {
+    if (!apiConf.token) {
+      apiConf.token = randomBytes(24).toString('base64url');
+      const config = readConfig();
+      writeConfig({ ...config, api: { ...(config.api ?? {}), token: apiConf.token } });
+      console.log(`API token written to ${CONFIG_FILE} (api.token).`);
+    }
+    const health = async () => {
+      const alive = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise((r) => setTimeout(() => r(false), 10000))]).catch(() => false);
+      const paired = alive ? (await pairingState(page).catch(() => null)) === 'paired' : false;
+      return { ok: paired && await injected(), alive, paired, pairing, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
+    };
+    try {
+      apiServer = await startApi({ settings, bind: apiConf.bind, port: apiConf.port, token: apiConf.token, hosts: apiConf.hosts ?? [], db, store, backend, health, deliver, messageEvents, policy: loadPolicy(), commit: sourceRevision(root), notify: sendNotification });
+    } catch (err) {
+      console.warn(`API not started (${err.message}); healthz and the dashboard are off.`);
+    }
+  }
   await ensurePaired();
   if (command === 'pair') return shutdown();
 
@@ -730,26 +759,6 @@ async function main() {
   // without it, and the phone can unpair us; both are mended here.
   fs.writeFileSync(PID_FILE, String(process.pid));
   digestScheduler = startDigestScheduler({ db, settings, notify: sendNotification });
-  // The local API: healthz and metrics for monitoring, the dashboard at /.
-  const apiConf = { ...settings.api };
-  if (apiConf.port > 0) {
-    if (!apiConf.token) {
-      apiConf.token = randomBytes(24).toString('base64url');
-      const config = readConfig();
-      writeConfig({ ...config, api: { ...(config.api ?? {}), token: apiConf.token } });
-      console.log(`API token written to ${CONFIG_FILE} (api.token).`);
-    }
-    const health = async () => {
-      const alive = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise((r) => setTimeout(() => r(false), 10000))]).catch(() => false);
-      const paired = alive ? (await pairingState(page).catch(() => null)) === 'paired' : false;
-      return { ok: alive && paired, alive, paired, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
-    };
-    try {
-      apiServer = await startApi({ settings, bind: apiConf.bind, port: apiConf.port, token: apiConf.token, hosts: apiConf.hosts ?? [], db, store, backend, health, deliver, messageEvents, policy: loadPolicy(), commit: sourceRevision(root), notify: sendNotification });
-    } catch (err) {
-      console.warn(`API not started (${err.message}); healthz and the dashboard are off.`);
-    }
-  }
   console.log(`Watching Messages (mode ${settings.mode}, ${settings.dryRun ? 'dry run' : 'LIVE'}; spam → ${settings.spamAction}, marketing → trash).`);
   let mending = false;
   async function mend() {

@@ -46,6 +46,8 @@ test('healthz follows the health check', async () => {
   assert.equal(res.status, 503);
   body = await res.json();
   assert.equal(body.commit, COMMIT, 'an unhealthy answer still names the commit');
+  healthy = { ok: false, alive: false, paired: false, pairing: true };
+  assert.equal((await fetch(`${base}/healthz`)).status, 503, 'a dead browser fails even during pairing');
   healthy = { ok: true, alive: true, paired: true };
 });
 

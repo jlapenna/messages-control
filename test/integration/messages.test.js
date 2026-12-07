@@ -52,13 +52,14 @@ async function until(fn, timeout = 30000, what = 'condition') {
   throw new Error(`timed out waiting for ${typeof what === 'function' ? what() : what}`);
 }
 
-async function startWatcher() {
+async function startWatcher({ waitForBaseline = true } = {}) {
   watcher = spawn(process.execPath, [CLI, 'run', '--state-dir', path.join(work, 'state')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   watcher.stdout.on('data', (c) => (out += c));
   watcher.stderr.on('data', (c) => (out += c));
   watcher.output = () => out;
   await until(async () => (await fetch(`http://127.0.0.1:${port}/healthz`)).ok, 90000, () => `healthz (watcher output: ${out.slice(-500)})`);
+  if (!waitForBaseline) return;
   // The page's first look at the list is the baseline: wait for it.
   await until(async () => JSON.parse(fs.readFileSync(path.join(work, 'state', 'state.json'), 'utf8')).messageSnapshot, 30000, 'the message baseline');
 }
@@ -250,4 +251,20 @@ test('a saved contact\'s number lands in their conversation, and the CLI sends t
   assert.match(sent.out, /sent · Alex Rivera · sent "Got it, thanks"/);
   await outgoing('t-rcs', 'Got it, thanks');
   assert.ok(!mock.actions().some((a) => a.text === 'not sent'));
+});
+
+test('a watcher waiting for phone approval reports its build and failed functional health', async () => {
+  await stopWatcher();
+  const commit = 'a'.repeat(40);
+  env = { ...env, MESSAGES_CONTROL_MESSAGES_URL: `${mock.url}welcome/`, MESSAGES_CONTROL_REVISION: commit };
+  await startWatcher({ waitForBaseline: false });
+  const health = await (await api('/healthz')).json();
+  assert.equal(health.commit, commit);
+  assert.equal(health.pairing, true);
+  assert.equal(health.paired, false);
+  assert.equal((await (await api('/api/status')).json()).ok, false);
+  const metrics = await (await api('/metrics')).text();
+  assert.match(metrics, /^messages_control_healthy 0$/m);
+  assert.match(metrics, /^messages_control_paired 0$/m);
+  assert.equal((await api('/api/scan', { method: 'POST', body: '{}' })).status, 503);
 });
