@@ -46,7 +46,7 @@
     "LICENSE"
   ],
   "devDependencies": {
-    "@jlapenna/repo-tools": "github:jlapenna/repo-tools#v4.20.3",
+    "@jlapenna/repo-tools": "github:jlapenna/repo-tools#v4.20.5",
     "husky": "^9.1.7"
   },
   "overrides": {
