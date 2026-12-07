@@ -6,7 +6,6 @@ automerge_workflows:
 - CI
 - validate
 - gitleaks
-- ruleset
 check_runner: ubuntu-latest
 ci_workflow: CI
 confirm_dispatch: true
