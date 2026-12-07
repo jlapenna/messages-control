@@ -674,8 +674,12 @@ async function main() {
       if (command !== 'run') console.log(message);
       return notify(settings, 'pairing-approval', message, { photo });
     };
+    // A service with a display must keep observing the same challenge while
+    // the owner signs in, even if they connect after the headless retry window.
+    const interactive = command === 'run' && flags.headed;
+    const timeout = (command === 'pair' ? 30 : 10) * 60000;
     for (let round = 0; ; round++) {
-      const resumed = await resumePairing(page, { stateDir, timeout: (command === 'pair' ? 30 : 10) * 60000, onApproval, onStage });
+      const resumed = await resumePairing(page, { stateDir, timeout, interactive, onApproval, onStage });
       if (resumed) {
         console.log('Paired again.');
         return;

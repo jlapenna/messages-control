@@ -10,6 +10,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--card); }
+  #login { color: var(--accent); }
   header h1 { margin: 0; font-size: 18px; }
   header .pill { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 12px; }
   .pill.ok { color: var(--ok); border-color: var(--ok); } .pill.bad { color: var(--bad); border-color: var(--bad); } .pill.warn { color: var(--warn); border-color: var(--warn); }
@@ -47,6 +48,7 @@
 <header>
   <h1>Messages Control</h1>
   <span id="health" class="pill">…</span>
+  <a id="login" href="/login" target="_blank" rel="noopener noreferrer" hidden>Sign in to Google Messages</a>
   <span id="modepill" class="pill"></span>
   <span id="lastscan" class="muted"></span>
   <span style="flex:1"></span>
@@ -157,6 +159,7 @@
     const [status, review, events, policies] = await Promise.all([api('/api/status'), api('/api/review'), api('/api/events?limit=60'), api('/api/policies')]);
     $('auth').hidden = true; $('autherr').textContent = '';
     $('health').textContent = status.ok ? 'healthy' : (status.paired ? 'page not answering' : 'NOT PAIRED');
+    $('login').hidden = !status.canSignIn;
     $('health').className = `pill ${status.ok ? 'ok' : 'bad'}`;
     $('modepill').textContent = `${status.mode} · ${status.dryRun ? 'dry run' : 'live'} · spam → ${status.spamAction}`;
     $('modepill').className = `pill ${status.dryRun ? 'warn' : ''}`;

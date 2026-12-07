@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { MESSAGES_URL, resumePairing } from '../../src/pair.js';
 
-test('a spinner cannot request approval and only the notification gets the challenge', async (t) => {
+test('a display still observes a late phone challenge after automatic recovery expires', { timeout: 30000 }, async (t) => {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -18,7 +18,7 @@ test('a spinner cannot request approval and only the notification gets the chall
   const approvals = [];
   const loading = Promise.withResolvers();
   const result = resumePairing(page, {
-    timeout: 20000,
+    timeout: 0, interactive: true,
     onStage: (s) => {
       stages.push(s);
       if (s === 'loading_challenge') loading.resolve();
