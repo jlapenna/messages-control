@@ -253,7 +253,7 @@ test('a saved contact\'s number lands in their conversation, and the CLI sends t
   assert.ok(!mock.actions().some((a) => a.text === 'not sent'));
 });
 
-test('a watcher waiting for phone approval reports its build and failed functional health', async () => {
+test('a stalled sign-in reports its build and failed functional health without requesting approval', async () => {
   await stopWatcher();
   const commit = 'a'.repeat(40);
   env = { ...env, MESSAGES_CONTROL_MESSAGES_URL: `${mock.url}welcome/`, MESSAGES_CONTROL_REVISION: commit };
@@ -261,6 +261,8 @@ test('a watcher waiting for phone approval reports its build and failed function
   const health = await (await api('/healthz')).json();
   assert.equal(health.commit, commit);
   assert.equal(health.pairing, true);
+  await until(async () => (await (await api('/api/status')).json()).pairingStage === 'welcome', 15000, 'stalled welcome page');
+  assert.doesNotMatch(watcher.output(), /Phone approval requested/);
   assert.equal(health.paired, false);
   assert.equal((await (await api('/api/status')).json()).ok, false);
   const metrics = await (await api('/metrics')).text();

@@ -160,7 +160,7 @@ when the proxy cannot reach loopback, such as a separate host or a bridged
 container, and firewall the port to that proxy.
 
 - `/healthz` — 200 when the watcher is ready or a responsive browser is
-  waiting for phone approval (`pairing: true`). Other failures return 503.
+  recovering a lost pairing (`pairing: true`). Other failures return 503.
   Check `/api/status` or `messages_control_healthy` for functional readiness.
   While waiting, POST requests and live thread reads return 503. No token
   from a loopback connection that names a loopback `Host`; the token otherwise.
@@ -277,8 +277,16 @@ in-process (and remove any legacy digest timer units); configure a notification
 destination first.
 
 If pairing is lost, the watcher tries to restore it using the saved Google
-session and requests approval on your phone. Check Google Messages → Device
-pairing if no approval prompt appears. If the Google session has expired, stop
+session. `pairing: true` includes sign-in and retry delays. Check
+`pairingStage` in `/healthz` or `/api/status` before looking for a phone prompt.
+Only `phone_approval` means the web page shows a challenge. `welcome`,
+`google_sign_in`, `google_login_required`, `google_sign_in_rejected`,
+`google_challenge`, and `account_chooser` are earlier steps. The `_popup`
+suffix means Google opened a separate window. `loading_challenge` means the
+pairing page opened without a usable challenge. During `backoff`, the watcher
+log gives the last step and retry delay. Outside recovery the stage is `null`.
+
+If the Google session has expired, stop
 the service, run `messages-control pair --headed`, then restart the service.
 Do not open the same browser profile from two processes at once.
 

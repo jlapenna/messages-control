@@ -655,31 +655,35 @@ async function main() {
     const btn = page.getByRole('button', { name: /^(no thanks|not now|skip|got it|dismiss)$/i }).first();
     if (await btn.isVisible().catch(() => false)) await btn.click().catch(() => {});
   }
-  let pairing = false;
+  let pairingStage = null;
+  function onStage(stage) {
+    if (stage === pairingStage) return;
+    pairingStage = stage;
+    console.log('Pairing stage:', stage);
+  }
   async function ensurePaired() {
     if ((await waitForState(page)) === 'paired') return;
-    pairing = true;
     try {
       await requestPairing();
     } finally {
-      pairing = false;
+      pairingStage = null;
     }
   }
   async function requestPairing() {
-    // Headless: sign in again with the Google session and ask the phone to
-    // approve (the emoji). The watcher keeps asking, with a fresh emoji each
-    // round and the notifications spaced out, so a tap at any time heals it;
-    // one-off commands try once and exit 2.
-    const onApproval = (file, message) => notify(settings, 'pairing-approval', message, { photo: file });
+    const onApproval = (photo, message) => {
+      if (command !== 'run') console.log(message);
+      return notify(settings, 'pairing-approval', message, { photo });
+    };
     for (let round = 0; ; round++) {
-      const resumed = await resumePairing(page, { stateDir, timeout: (command === 'pair' ? 30 : 10) * 60000, onApproval });
+      const resumed = await resumePairing(page, { stateDir, timeout: (command === 'pair' ? 30 : 10) * 60000, onApproval, onStage });
       if (resumed) {
         console.log('Paired again.');
         return;
       }
       if (command !== 'run' || flags.headed) break;
       const delay = Math.min(60, 5 * 2 ** round);
-      console.log(`No approval yet; asking again in ${delay} min.`);
+      console.log(`Pairing stopped at ${pairingStage}. Retrying in ${delay} min.`);
+      onStage('backoff');
       await page.waitForTimeout(delay * 60000);
       await page.goto(MESSAGES_URL, { waitUntil: 'domcontentloaded' }).catch(() => {});
       if ((await waitForState(page).catch(() => null)) === 'paired') return;
@@ -711,7 +715,7 @@ async function main() {
     const health = async () => {
       const alive = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise((r) => setTimeout(() => r(false), 10000))]).catch(() => false);
       const paired = alive ? (await pairingState(page).catch(() => null)) === 'paired' : false;
-      return { ok: paired && await injected(), alive, paired, pairing, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
+      return { ok: paired && await injected(), alive, paired, pairing: pairingStage !== null, pairingStage, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
     };
     try {
       apiServer = await startApi({ settings, bind: apiConf.bind, port: apiConf.port, token: apiConf.token, hosts: apiConf.hosts ?? [], db, store, backend, health, deliver, messageEvents, policy: loadPolicy(), commit: sourceRevision(root), notify: sendNotification });
