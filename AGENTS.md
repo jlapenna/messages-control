@@ -68,7 +68,7 @@ hooks. Fleet `fleet-*` commands come from the fleet-tools package in
 jlapenna/agent-lcars; hooks guard every invocation with `command -v`, so a
 machine without the package degrades quietly.
 
-Required checks on `main` are declared in `infra/github-ruleset/main.tf`
+Required checks on `main` are declared in Homelab's `terraform/github_rulesets.tf`
 and applied by the Homelab executor, never by hand in the GitHub UI.
 
 <!-- fleet-onboard:end -->
