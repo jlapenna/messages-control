@@ -478,7 +478,11 @@ async function main() {
     process.exit(EXIT_ERROR);
   }
 
-  const { context, page } = await launchBrowser({ profileDir: path.join(stateDir, 'profile'), headed: flags.headed });
+  const { context, page } = await launchBrowser({
+    profileDir: path.join(stateDir, 'profile'),
+    headed: flags.headed,
+    remoteDisplay: command === 'run' && Boolean(settings.api?.pairingOrigin),
+  });
   let apiServer = null;
   let digestScheduler = null;
   const shutdown = async (code = 0) => {

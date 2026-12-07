@@ -30,5 +30,6 @@ jobs:
       # check on purpose: one consumer, one lane.
       - run: npx playwright install --with-deps chromium
       - run: npm run test:integration
+      - run: xvfb-run -a node --test test/integration/remote-display.mjs
       - run: npm ci --prefix desktop --ignore-scripts
       - run: npm run test:desktop
