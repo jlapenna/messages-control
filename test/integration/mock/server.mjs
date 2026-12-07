@@ -102,6 +102,7 @@ export async function startMock({ threads = [], port = 0 } = {}) {
     }
     if (url.pathname.startsWith('/web')) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      if (url.pathname === '/web/welcome/') return res.end('<button>Sign in</button>');
       return res.end(PAGE);
     }
     res.writeHead(404);

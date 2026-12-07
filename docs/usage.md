@@ -159,7 +159,10 @@ loopback too and a header alone is not evidence of who is asking. Bind beyond lo
 when the proxy cannot reach loopback, such as a separate host or a bridged
 container, and firewall the port to that proxy.
 
-- `/healthz` — 200 when paired and the page answers, 503 otherwise. No token
+- `/healthz` — 200 when the watcher is ready or a responsive browser is
+  waiting for phone approval (`pairing: true`). Other failures return 503.
+  Check `/api/status` or `messages_control_healthy` for functional readiness.
+  While waiting, POST requests and live thread reads return 503. No token
   from a loopback connection that names a loopback `Host`; the token otherwise.
   Its JSON names the running source revision as `commit` (`null` when
   unknown), so a deployment can require the build it just started.
