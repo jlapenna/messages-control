@@ -1,5 +1,5 @@
 # Managed by Copier.
-_commit: v1.0.12
+_commit: v1.0.13
 _src_path: https://github.com/jlapenna/service-template.git
 automerge_workflows:
 - Image
@@ -22,5 +22,4 @@ registry_image: messages-control/messages-control
 scaffold_application: false
 service_name: messages-control
 shared_gitleaks: false
-standalone_ruleset: true
 validation_runner: ''
