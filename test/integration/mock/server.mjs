@@ -24,6 +24,10 @@ export function verdictFor(text) {
 export async function startMock({ threads = [], port = 0 } = {}) {
   let state = { threads: structuredClone(threads), blocked: [], archived: [], version: 0 };
   const actions = [];
+  // Like the real page: a load shows the rows it had cached, then what the
+  // phone sends (cachedFirst).
+  let cachedFirst = false;
+  let cached = null;
   // Lines for the page's own client log, as Google's page writes them.
   const clientLog = [];
   const llm = [];
@@ -86,7 +90,13 @@ export async function startMock({ threads = [], port = 0 } = {}) {
   }
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
-    if (url.pathname === '/__state') return json(res, 200, state);
+    if (url.pathname === '/__state') {
+      // A page load asks with ?first: with cachedFirst it gets what the
+      // page last had, marked stale, and asks again for the rest.
+      const stale = cachedFirst && url.searchParams.has('first') && cached;
+      if (!stale) cached = structuredClone(state);
+      return json(res, 200, stale ? { ...cached, stale: true } : state);
+    }
     if (url.pathname === '/__version') return json(res, 200, { version: state.version, clientLog });
     if (url.pathname === '/__actions') {
       if (req.method === 'POST') {
@@ -122,6 +132,9 @@ export async function startMock({ threads = [], port = 0 } = {}) {
     llm: () => llm.slice(),
     state: () => state,
     arrive,
+    cachedFirst: (on) => {
+      cachedFirst = on;
+    },
     clientLogs: (line) => clientLog.push(line),
     reset(next = threads) {
       state = { threads: structuredClone(next), blocked: [], archived: [], version: 0 };

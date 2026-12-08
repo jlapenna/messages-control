@@ -285,11 +285,17 @@
   document.addEventListener('keydown', (e) => e.key === 'Escape' && closeOverlays());
   window.addEventListener('popstate', render);
 
-  fetch('/__state')
+  fetch('/__state?first')
     .then((r) => r.json())
     .then((s) => {
       state = s;
       render();
+      // Cached rows first; what the phone sends follows.
+      if (s.stale)
+        setTimeout(async () => {
+          state = await (await fetch('/__state')).json();
+          renderList();
+        }, 1500);
     });
   // Texts arriving on the phone (server.arrive): Google pushes them into the
   // list without a reload. Only the list re-renders, like the real page.

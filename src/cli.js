@@ -547,6 +547,12 @@ async function main() {
         throw err;
       }
       messageEvents.emit('message', row);
+      // How the text was found. One the first look at a reloaded page finds
+      // was not pushed to the page before it: the record of a missed push,
+      // with what the page's connection looked like while it was missing.
+      const by = event.found === 'load' ? (beforeLoad ? 'reload' : 'start') : 'push';
+      found[by]++;
+      if (by === 'reload') console.warn(`Text found only by reloading (${event.direction === 'out' ? 'sent from the phone' : 'incoming'}): the page had been loaded ${Math.round(beforeLoad.ageSeconds / 60)} min; before the reload: ${beforeLoad.client}.`);
     },
     onClientLog: (entry) => clientMonitor.record(entry),
     onFailing: (message) => console.error(message),
@@ -670,6 +676,15 @@ async function main() {
   let pairingStage = null;
   let refresh = null;
   const clientMonitor = createClientMonitor();
+  // The page before its last reload (null until the first), and how each
+  // recorded text was found.
+  let beforeLoad = null;
+  const found = { push: 0, reload: 0, start: 0 };
+  let left = false;
+  const leaving = () => {
+    beforeLoad = { ageSeconds: refresh.status().ageSeconds, client: clientMonitor.describe() };
+    left = true;
+  };
   function onStage(stage) {
     if (stage === pairingStage) return;
     pairingStage = stage;
@@ -734,7 +749,7 @@ async function main() {
       const alive = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise((r) => setTimeout(() => r(false), 10000))]).catch(() => false);
       const paired = alive ? (await pairingState(page).catch(() => null)) === 'paired' : false;
       // page: how old the loaded list is; a stale one is not a working watcher.
-      const pageAge = refresh ? { ...refresh.status(), client: clientMonitor.status() } : null;
+      const pageAge = refresh ? { ...refresh.status(), client: clientMonitor.status(), found: { ...found } } : null;
       return { ok: paired && await injected() && !pageAge?.stale, alive, paired, pairing: pairingStage !== null, pairingStage, page: pageAge, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
     };
     try {
@@ -826,7 +841,12 @@ async function main() {
     isHeld: () => exiting || mending,
     // Recording: message-events.js is writing down what the list shows.
     isBusy: () => page.evaluate(() => !!(globalThis.MessagesControlScanning || globalThis.MessagesControlReading || globalThis.MessagesControlRecording)).catch(() => true),
-    reload: () => page.reload({ waitUntil: 'domcontentloaded' }),
+    // The clock starts over as soon as the new document is there, before
+    // its load event: note the page being left first.
+    reload: () => {
+      leaving();
+      return page.reload({ waitUntil: 'domcontentloaded' });
+    },
     // The reloaded list is in the message log once the watcher is back on
     // the page, has looked at the list, and the list has stopped changing
     // (Messages shows its cached rows first, then what the phone sent). An
@@ -837,6 +857,9 @@ async function main() {
         .then(() => true, () => false),
   });
   page.on('load', () => {
+    // A load nobody here asked for (pairing recovery, a navigation).
+    if (!left) leaving();
+    left = false;
     refresh.loaded();
     clientMonitor.reset();
   });
