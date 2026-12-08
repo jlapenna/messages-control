@@ -16,7 +16,7 @@ import { sendRequest, startApi } from './api.js';
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Backend } from './backend.js';
-import { launchBrowser } from './browser.js';
+import { launchBrowser, readDebugPort, usableDebugPort } from './browser.js';
 import { sourceRevision, versionText } from './version.js';
 import { createClientMonitor } from './page-client.js';
 import { startPageRefresh } from './refresh.js';
@@ -481,11 +481,20 @@ async function main() {
     process.exit(EXIT_ERROR);
   }
 
+  // Only the watcher: pairing and one-off commands never open it. A port the
+  // API needs or something else holds leaves it closed, and the watcher runs.
+  const debugFile = path.join(stateDir, 'debug-port');
+  const debugPort = command === 'run' ? await usableDebugPort(readDebugPort(debugFile), { apiPort: settings.api?.port, log: console.warn }) : null;
   const { context, page } = await launchBrowser({
     profileDir: path.join(stateDir, 'profile'),
     headed: flags.headed,
     remoteDisplay: command === 'run' && Boolean(settings.api?.pairingOrigin),
+    debugPort,
   });
+  if (debugPort) {
+    const open = await fetch(`http://127.0.0.1:${debugPort}/json/version`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
+    console.warn(open ? `DEBUG: the browser's DevTools protocol is open on 127.0.0.1:${debugPort}; anything that reaches it controls the signed-in session. Remove ${debugFile} and restart to close it.` : `DEBUG: DevTools was asked for on port ${debugPort} but did not open.`);
+  }
   let apiServer = null;
   let digestScheduler = null;
   const shutdown = async (code = 0) => {
