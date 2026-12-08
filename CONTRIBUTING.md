@@ -100,6 +100,8 @@ fixture when changing its downloader dependencies.
 - `content.js`: new-thread detection and the classify → act flow. Uses
   `chrome.runtime.sendMessage` and `chrome.storage.local`.
 - `policy.js`: the classification rules; plain script shared by the page and Node.
+- [docs/messages-web-internals.md](docs/messages-web-internals.md): how
+  Google's page works inside and where the watcher hooks into it.
 - `client-log.js`: standalone only. Passes the Messages page's own
   connection log to the runner; `src/page-client.js` turns it into a
   connection state and a reason to reload.
