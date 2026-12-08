@@ -108,6 +108,7 @@ fixture when changing its downloader dependencies.
   extension and standalone runner. `src/backend.js`: the standalone log,
   classifier failure tracking and additional verdict fields. `src/store.js`:
   `chrome.storage.local` on a JSON file. `src/pair.js`: pairing.
+  `src/refresh.js`: the periodic page reload and its freshness report.
   `src/browser.js`: the persistent Chromium profile. `src/config.js`: modes
   and the config file.
 - `src/db.js`: the SQLite events and verdicts tables. `src/notify.js`:

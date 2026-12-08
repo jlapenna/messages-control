@@ -253,6 +253,19 @@ test('a saved contact\'s number lands in their conversation, and the CLI sends t
   assert.ok(!mock.actions().some((a) => a.text === 'not sent'));
 });
 
+test('a refresh reloads the page and the watcher keeps recording afterwards', async () => {
+  const before = (await (await api('/api/status')).json()).page;
+  assert.equal(before.stale, false);
+  const res = await post('/api/refresh', {});
+  assert.equal(res.status, 200, await res.clone().text());
+  const { page } = await res.json();
+  assert.equal(page.reloads, before.reloads + 1);
+  assert.ok(page.loadedAt > before.loadedAt, 'the page counts as loaded again');
+  await until(async () => ((await (await api('/api/status')).json()).ok ? true : null), 20000, 'the watcher back on the reloaded page');
+  mock.arrive('t-rcs', 'Still there after the reload?');
+  await until(async () => ((await (await api('/api/messages?thread=t-rcs')).json()).some((r) => r.text === 'Still there after the reload?') ? true : null), 20000, 'the message after the reload');
+});
+
 test('a stalled sign-in reports its build and failed functional health without requesting approval', async () => {
   await stopWatcher();
   const commit = 'a'.repeat(40);

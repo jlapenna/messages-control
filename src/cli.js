@@ -18,6 +18,7 @@ import { EventEmitter } from 'node:events';
 import { Backend } from './backend.js';
 import { launchBrowser } from './browser.js';
 import { sourceRevision, versionText } from './version.js';
+import { startPageRefresh } from './refresh.js';
 import { LIST, MESSAGES_URL, pair, pairingState, resumePairing, waitForPairing, waitForState } from './pair.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -660,6 +661,7 @@ async function main() {
     if (await btn.isVisible().catch(() => false)) await btn.click().catch(() => {});
   }
   let pairingStage = null;
+  let refresh = null;
   function onStage(stage) {
     if (stage === pairingStage) return;
     pairingStage = stage;
@@ -723,10 +725,12 @@ async function main() {
     const health = async () => {
       const alive = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise((r) => setTimeout(() => r(false), 10000))]).catch(() => false);
       const paired = alive ? (await pairingState(page).catch(() => null)) === 'paired' : false;
-      return { ok: paired && await injected(), alive, paired, pairing: pairingStage !== null, pairingStage, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
+      // page: how old the loaded list is; a stale one is not a working watcher.
+      const pageAge = refresh?.status() ?? null;
+      return { ok: paired && await injected() && !pageAge?.stale, alive, paired, pairing: pairingStage !== null, pairingStage, page: pageAge, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
     };
     try {
-      apiServer = await startApi({ settings, bind: apiConf.bind, port: apiConf.port, token: apiConf.token, hosts: apiConf.hosts ?? [], db, store, backend, health, deliver, messageEvents, policy: loadPolicy(), commit: sourceRevision(root), notify: sendNotification });
+      apiServer = await startApi({ settings, bind: apiConf.bind, port: apiConf.port, token: apiConf.token, hosts: apiConf.hosts ?? [], db, store, backend, health, deliver, refreshPage: () => refresh?.refreshNow() ?? null, messageEvents, policy: loadPolicy(), commit: sourceRevision(root), notify: sendNotification });
     } catch (err) {
       console.warn(`API not started (${err.message}); healthz and the dashboard are off.`);
     }
@@ -802,15 +806,16 @@ async function main() {
   }
   page.on('load', mend);
   // A pairing revoked elsewhere (the phone, another device) doesn't move a
-  // page that is already open: only a reload shows it. Reload now and then,
-  // between scans; content.js is re-injected on load.
-  const reloadEvery = Math.max(1, Number(settings.reloadMinutes) || 20) * 60000;
-  setInterval(async () => {
-    if (exiting || mending) return;
-    const busy = await page.evaluate(() => !!(globalThis.MessagesControlScanning || globalThis.MessagesControlReading)).catch(() => true);
-    if (busy) return;
-    await page.reload({ waitUntil: 'domcontentloaded' }).catch((err) => console.warn('reload failed:', err.message));
-  }, reloadEvery);
+  // page that is already open, and Google's push of new texts can stop
+  // without a sign: only a load shows either. Reload once the page is older
+  // than reloadMinutes, waiting for scans and API reads; content.js is
+  // re-injected on load.
+  refresh = startPageRefresh({
+    every: Math.max(1, Number(settings.reloadMinutes) || 20) * 60000,
+    isBusy: async () => exiting || mending || (await page.evaluate(() => !!(globalThis.MessagesControlScanning || globalThis.MessagesControlReading)).catch(() => true)),
+    reload: () => page.reload({ waitUntil: 'domcontentloaded' }),
+  });
+  page.on('load', refresh.loaded);
   page.on('crash', () => fatal('The browser page crashed.', EXIT_ERROR));
   context.on('close', () => fatal('The browser closed.', EXIT_ERROR));
   setInterval(mend, 30000);

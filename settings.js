@@ -46,8 +46,8 @@ export const DEFAULTS = {
   // phone, so off by default.
   unsubscribeMarketing: false,
   unsubscribeText: 'STOP',
-  // Standalone only: reload the page this often (between scans) so a pairing
-  // revoked from the phone is noticed.
+  // Standalone only: reload the page once it is this old (between scans), so
+  // texts whose push never arrived and a pairing revoked from the phone show up.
   reloadMinutes: 20,
   // Standalone only: the watcher's local API and dashboard (healthz and
   // metrics for monitoring). port 0 turns it off; the token is generated on

@@ -20,6 +20,7 @@ import { digestText, parseSince } from './digest.js';
 //   POST /api/act {id, action}, /api/undo {event}, /api/scan {includeSeen, checkPictures, trashSpam, processAll}
 //   POST /api/send {thread | to, text}                         sends a text now (dry run does not apply)
 //   POST /api/digest {since}                                   sends the digest now to the notify channels
+//   POST /api/refresh                                          reloads the Messages page now, so the list is what the phone has
 // /api/* needs "Authorization: Bearer <api.token>".
 const DASHBOARD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dashboard.html');
 const START = Date.now();
@@ -44,7 +45,7 @@ export function sendRequest(body) {
   return { thread, to, text };
 }
 
-export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = [], db, store, backend, health, deliver, messageEvents = null, policy, commit = null, notify = null, log = console.log }) {
+export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = [], db, store, backend, health, deliver, refreshPage = null, messageEvents = null, policy, commit = null, notify = null, log = console.log }) {
   // The viewer enforces its own owner login. Only redirect to a configured
   // HTTPS origin, never a caller-supplied URL or a link containing credentials.
   const viewer = URL.parse(settings.api?.pairingOrigin);
@@ -142,7 +143,9 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     if (!authorized(req)) return send(res, 401, { error: 'bearer token required (api.token in the config)' });
 
-    if ((req.method === 'POST' || url.pathname.startsWith('/api/threads')) && !(await health()).ok) {
+    // A refresh is the cure for a stale page, so it only needs the pairing.
+    const ready = (h) => (url.pathname === '/api/refresh' ? h.alive && h.paired : h.ok);
+    if ((req.method === 'POST' || url.pathname.startsWith('/api/threads')) && !ready(await health())) {
       return send(res, 503, { ok: false, error: 'Messages watcher is not ready' });
     }
     if (req.method === 'GET') {
@@ -225,6 +228,14 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
           if (!sent.length) return send(res, 409, { ok: false, error: 'no notify channel takes the digest', delivered: 0, total: 0 });
           const ok = delivered === sent.length;
           return send(res, ok ? 200 : 502, { ok, delivered, total: sent.length });
+        }
+        case '/api/refresh': {
+          // Waits for a running scan or read, then reloads. What the list
+          // shows afterwards is recorded like any other new message.
+          const done = await refreshPage?.();
+          if (done == null) return send(res, 503, { ok: false, error: 'the watcher is not watching yet' });
+          const page = (await health()).page ?? null;
+          return send(res, done ? 200 : 409, done ? { ok: true, page } : { ok: false, error: 'the page stayed busy or the reload failed; try again shortly', page });
         }
         case '/api/scan': {
           const opts = Object.fromEntries(['includeSeen', 'checkPictures', 'trashSpam', 'processAll'].map((k) => [k, !!body[k]]));
@@ -355,10 +366,12 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
   const m = {
     up: gauge('messages_control_up', '1 while the watcher process runs.'),
     buildInfo: gauge('messages_control_build_info', 'Always 1; commit is the source revision this process runs ("unknown" when unknown).', ['commit']),
-    healthy: gauge('messages_control_healthy', '1 when paired and the watcher is loaded on a responsive page.'),
+    healthy: gauge('messages_control_healthy', '1 when paired and the watcher is loaded on a responsive page that is being reloaded on time.'),
     paired: gauge('messages_control_paired', '1 when the browser profile is paired with the phone.'),
     dryRun: gauge('messages_control_dry_run', '1 when actions are only logged.'),
     lastScan: gauge('messages_control_last_scan_timestamp_seconds', 'When the page last finished a scan.'),
+    pageLoaded: gauge('messages_control_page_loaded_timestamp_seconds', 'When the Messages page was last loaded (0 before the watcher starts watching). Texts pushed since may be missing until the next load.'),
+    pageReloads: counter('messages_control_page_reloads_total', 'Periodic and requested page reloads since the process started, by kind.', ['kind']),
     digestScheduled: gauge('messages_control_digest_scheduled', '1 when the watcher has a daily digest schedule configured (digest.time).'),
     digestScheduledSince: gauge('messages_control_digest_scheduled_since_timestamp_seconds', 'Unix timestamp when the current daily digest schedule was enabled or changed (0 if not scheduled).'),
     digestLastRun: gauge('messages_control_digest_last_run_timestamp_seconds', 'When the watcher last attempted a scheduled daily digest delivery (0 if never).'),
@@ -391,6 +404,9 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     m.paired.set(h.paired ? 1 : 0);
     m.dryRun.set(settings.dryRun ? 1 : 0);
     m.lastScan.set(seconds(lastScan?.time));
+    m.pageLoaded.set(seconds(h.page?.loadedAt));
+    m.pageReloads.reset();
+    for (const [kind, value] of [['done', h.page?.reloads], ['forced', h.page?.forced], ['failed', h.page?.failures]]) m.pageReloads.inc({ kind }, value ?? 0);
     m.digestScheduled.set(scheduled ? 1 : 0);
     m.digestScheduledSince.set(scheduled ? seconds(digestSchedule?.since) : 0);
     m.digestLastRun.set(seconds(lastDigest?.time));
