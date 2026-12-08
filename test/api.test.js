@@ -82,6 +82,14 @@ test('metrics is Prometheus text and needs no token on a loopback Host', async (
   assert.match(text, /^messages_control_events_total\{outcome="blocked"\} 1$/m);
   assert.match(text, /^messages_control_verdicts\{label="spam"\} 1$/m);
   assert.match(text, /^messages_control_llm_calls_total 3$/m);
+  assert.match(text, /^messages_control_page_loaded_timestamp_seconds 0$/m, 'no page report before watching starts');
+  healthy = { ok: true, alive: true, paired: true, page: { loadedAt: 1700000000000, reloads: 3, forced: 1, failures: 2 } };
+  const watching = await (await fetch(`${base}/metrics`)).text();
+  healthy = { ok: true, alive: true, paired: true };
+  assert.match(watching, /^messages_control_page_loaded_timestamp_seconds 1700000000$/m);
+  assert.match(watching, /^messages_control_page_reloads_total\{kind="done"\} 3$/m);
+  assert.match(watching, /^messages_control_page_reloads_total\{kind="forced"\} 1$/m);
+  assert.match(watching, /^messages_control_page_reloads_total\{kind="failed"\} 2$/m);
   assert.match(text, /^messages_control_llm_seconds_total 1\.5$/m);
   assert.match(text, /^messages_control_dry_run 1$/m);
   assert.match(text, /^messages_control_last_scan_timestamp_seconds 1700000000$/m);
@@ -331,4 +339,26 @@ test('digest sends the summary through the notify channels on request', async ()
 test('digest is unavailable without a notifier', async () => {
   const res = await fetch(`${base}/api/digest`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: '{}' });
   assert.equal(res.status, 503);
+});
+
+test('refresh reloads the page, also when the page is stale', async () => {
+  let answer = true;
+  let state = { ok: false, alive: true, paired: true, page: { loadedAt: 1, stale: true } };
+  const s = await startApi({ settings, port: 0, token: 'secret-token', db, store, backend: { stats: {} }, health: async () => state, deliver: async () => ({ ok: true }), refreshPage: async () => answer, policy: globalThis.MessagesPolicy, log: () => {} });
+  const post = (p) => fetch(`http://127.0.0.1:${s.address().port}${p}`, { method: 'POST', headers: auth });
+  try {
+    assert.equal((await post('/api/scan')).status, 503, 'a stale page takes no other request');
+    let res = await post('/api/refresh');
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true, page: { loadedAt: 1, stale: true } });
+    answer = false;
+    res = await post('/api/refresh');
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).ok, false);
+    state = { ok: false, alive: true, paired: false };
+    assert.equal((await post('/api/refresh')).status, 503, 'an unpaired page is not reloaded on request');
+  } finally {
+    s.close();
+  }
+  assert.equal((await fetch(`${base}/api/refresh`, { method: 'POST', headers: auth })).status, 503, 'no refresher before watching starts');
 });

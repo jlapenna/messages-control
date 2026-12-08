@@ -30,6 +30,12 @@
     return m ? { direction: 'out', text: m[1] } : { direction: 'in', text: snippet };
   };
 
+  // Read by the standalone runner (a refresh waits for it): the list has
+  // been looked at and everything it showed is recorded.
+  const checked = () => {
+    globalThis.MessagesControlChecks = (globalThis.MessagesControlChecks ?? 0) + 1;
+  };
+
   async function check() {
     if (checking) {
       again = true;
@@ -42,12 +48,18 @@
         // top without a new message (another above it was archived) is not
         // mistaken for news; only changes in the top are reported.
         const threads = listThreads().filter((t) => t.snippet);
-        if (!threads.length) return;
+        if (!threads.length) {
+          // A loaded list with nothing in it has been looked at too; before
+          // the list exists the page is still loading.
+          if (document.querySelector('mws-conversations-list')) checked();
+          return;
+        }
         const top = new Set(threads.slice(0, TOP).map((t) => t.id));
         const { [KEY]: snapshot } = await chrome.storage.local.get(KEY);
         const known = snapshot ?? {};
         const next = { ...known };
         const fresh = [];
+        let unrecorded = 0;
         for (const t of threads) {
           next[t.id] = t.snippet;
           // The first look at an inbox is history. Afterwards a thread that is
@@ -56,27 +68,44 @@
           if (!snapshot || !top.has(t.id) || known[t.id] === t.snippet || (known[t.id] === undefined && !t.recent) || isBanner(t)) continue;
           fresh.push(t);
         }
+        // Oldest change first, so event ids follow arrival order. A preview
+        // only becomes known once its event is recorded: the page can be
+        // reloaded at any moment, and one remembered first would never be
+        // reported. (A reload between the two reports it twice instead.)
+        for (const t of fresh.reverse()) {
+          const { direction, text } = parse(t.snippet);
+          // The runner answers { ok: false } when the write failed.
+          const res = await chrome.runtime
+            .sendMessage({ type: 'message', event: { threadId: t.id, name: t.name, direction, text, unread: t.unread, listTime: t.timestamp, msgTime: t.msgTime } })
+            .catch((err) => ({ ok: false, error: err?.message ?? String(err) }));
+          if (res?.ok === false) {
+            console.warn('[messages-control] message event not recorded', res.error);
+            unrecorded++;
+            if (known[t.id] === undefined) delete next[t.id];
+            else next[t.id] = known[t.id];
+          }
+        }
         // Bounded like content.js's seen list; the oldest entries go first.
         const ids = Object.keys(next);
         if (ids.length > LIMIT) for (const id of ids.slice(0, ids.length - LIMIT)) delete next[id];
         await chrome.storage.local.set({ [KEY]: next });
-        // Oldest change first, so event ids follow arrival order.
-        for (const t of fresh.reverse()) {
-          const { direction, text } = parse(t.snippet);
-          await chrome.runtime
-            .sendMessage({ type: 'message', event: { threadId: t.id, name: t.name, direction, text, unread: t.unread, listTime: t.timestamp, msgTime: t.msgTime } })
-            .catch((err) => console.warn('[messages-control] message event not recorded', err));
-        }
+        // Not while an event is still owed: the backstop tries it again.
+        if (unrecorded) globalThis.MessagesControlChecks = 0;
+        else checked();
       } while (again);
     })().finally(() => {
       checking = null;
+      globalThis.MessagesControlRecording = false;
     });
+    // Read by the standalone runner, which does not reload under a check.
+    globalThis.MessagesControlRecording = true;
     return checking;
   }
 
   let timer = null;
   const schedule = () => {
     clearTimeout(timer);
+    globalThis.MessagesControlListChanged = Date.now();
     timer = setTimeout(check, 500);
   };
   // Only the list matters; timestamps ticking ("34 min" → "35 min") and our

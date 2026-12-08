@@ -18,6 +18,7 @@ import { EventEmitter } from 'node:events';
 import { Backend } from './backend.js';
 import { launchBrowser } from './browser.js';
 import { sourceRevision, versionText } from './version.js';
+import { startPageRefresh } from './refresh.js';
 import { LIST, MESSAGES_URL, pair, pairingState, resumePairing, waitForPairing, waitForState } from './pair.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -536,11 +537,14 @@ async function main() {
     },
     onMessage: (event) => {
       if (!(settings.messageRetentionDays > 0) || !event.threadId) return;
+      let row;
       try {
-        messageEvents.emit('message', db.recordMessage(event));
+        row = db.recordMessage(event);
       } catch (err) {
         console.warn('message not recorded:', err.message);
+        throw err;
       }
+      messageEvents.emit('message', row);
     },
     onFailing: (message) => console.error(message),
     onRecovered: () => console.log('LLM endpoint answering again'),
@@ -632,7 +636,8 @@ async function main() {
   const deliver = (msg) => page.evaluate((m) => globalThis.__mcDeliver(m), msg);
   const injected = () => page.evaluate(() => !!globalThis.__mcInjected).catch(() => false);
   async function inject() {
-    await page.waitForSelector(LIST, { timeout: 60000 });
+    // Attached, not visible: an empty list has no height.
+    await page.waitForSelector(LIST, { state: 'attached', timeout: 60000 });
     // The list element comes before its rows; an empty inbox never gets any.
     // ("Start chat" links to /conversations/new and is there from the start.)
     await page
@@ -660,6 +665,7 @@ async function main() {
     if (await btn.isVisible().catch(() => false)) await btn.click().catch(() => {});
   }
   let pairingStage = null;
+  let refresh = null;
   function onStage(stage) {
     if (stage === pairingStage) return;
     pairingStage = stage;
@@ -723,10 +729,12 @@ async function main() {
     const health = async () => {
       const alive = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise((r) => setTimeout(() => r(false), 10000))]).catch(() => false);
       const paired = alive ? (await pairingState(page).catch(() => null)) === 'paired' : false;
-      return { ok: paired && await injected(), alive, paired, pairing: pairingStage !== null, pairingStage, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
+      // page: how old the loaded list is; a stale one is not a working watcher.
+      const pageAge = refresh?.status() ?? null;
+      return { ok: paired && await injected() && !pageAge?.stale, alive, paired, pairing: pairingStage !== null, pairingStage, page: pageAge, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
     };
     try {
-      apiServer = await startApi({ settings, bind: apiConf.bind, port: apiConf.port, token: apiConf.token, hosts: apiConf.hosts ?? [], db, store, backend, health, deliver, messageEvents, policy: loadPolicy(), commit: sourceRevision(root), notify: sendNotification });
+      apiServer = await startApi({ settings, bind: apiConf.bind, port: apiConf.port, token: apiConf.token, hosts: apiConf.hosts ?? [], db, store, backend, health, deliver, refreshPage: () => refresh?.refreshNow() ?? null, messageEvents, policy: loadPolicy(), commit: sourceRevision(root), notify: sendNotification });
     } catch (err) {
       console.warn(`API not started (${err.message}); healthz and the dashboard are off.`);
     }
@@ -802,15 +810,26 @@ async function main() {
   }
   page.on('load', mend);
   // A pairing revoked elsewhere (the phone, another device) doesn't move a
-  // page that is already open: only a reload shows it. Reload now and then,
-  // between scans; content.js is re-injected on load.
-  const reloadEvery = Math.max(1, Number(settings.reloadMinutes) || 20) * 60000;
-  setInterval(async () => {
-    if (exiting || mending) return;
-    const busy = await page.evaluate(() => !!(globalThis.MessagesControlScanning || globalThis.MessagesControlReading)).catch(() => true);
-    if (busy) return;
-    await page.reload({ waitUntil: 'domcontentloaded' }).catch((err) => console.warn('reload failed:', err.message));
-  }, reloadEvery);
+  // page that is already open, and Google's push of new texts can stop
+  // without a sign: only a load shows either. Reload once the page is older
+  // than reloadMinutes, waiting for scans and API reads; content.js is
+  // re-injected on load.
+  refresh = startPageRefresh({
+    every: Math.max(1, Number(settings.reloadMinutes) || 20) * 60000,
+    isHeld: () => exiting || mending,
+    // Recording: message-events.js is writing down what the list shows.
+    isBusy: () => page.evaluate(() => !!(globalThis.MessagesControlScanning || globalThis.MessagesControlReading || globalThis.MessagesControlRecording)).catch(() => true),
+    reload: () => page.reload({ waitUntil: 'domcontentloaded' }),
+    // The reloaded list is in the message log once the watcher is back on
+    // the page, has looked at the list, and the list has stopped changing
+    // (Messages shows its cached rows first, then what the phone sent). An
+    // empty inbox takes inject()'s whole wait for a first row.
+    settle: () =>
+      page
+        .waitForFunction(() => globalThis.__mcInjected && globalThis.MessagesControlChecks > 0 && !globalThis.MessagesControlRecording && Date.now() - (globalThis.MessagesControlListChanged ?? 0) > 2000, null, { timeout: 150000, polling: 250 })
+        .then(() => true, () => false),
+  });
+  page.on('load', refresh.loaded);
   page.on('crash', () => fatal('The browser page crashed.', EXIT_ERROR));
   context.on('close', () => fatal('The browser closed.', EXIT_ERROR));
   setInterval(mend, 30000);

@@ -47,6 +47,7 @@ The default locations also respect `XDG_CONFIG_HOME` and `XDG_STATE_HOME`.
 | `spamAction` | `block` | `block` (block & report) or `trash` |
 | `threshold` | `0.8` | spam probability needed to act |
 | `skipNamedContacts` | `true` | skip automatic classification when the displayed name has no digits or `@`; not an address-book lookup |
+| `reloadMinutes` | `20` | standalone only: reload the Messages page once it is this old, so missed pushes and a revoked pairing show up; see page freshness under [the local API](#api-dashboard-and-monitoring) |
 | `openPictureThreads` | `true` | open picture threads so the model sees them (marks them read) |
 | `unsubscribeMarketing` | `false` | reply `unsubscribeText` (`STOP`) to a marketing sender before trashing its thread |
 | `notify` | | notification channels (`telegram`, `slack`, `command`) and event filter; see [Notifications and the daily digest](#notifications-and-the-daily-digest) |
@@ -169,6 +170,10 @@ container, and firewall the port to that proxy.
 - `/metrics` — Prometheus text, same token rule as `/healthz`: `messages_control_build_info{commit=…}`, `messages_control_healthy`,
   `messages_control_paired`, `messages_control_dry_run`,
   `messages_control_last_scan_timestamp_seconds`,
+  `messages_control_page_loaded_timestamp_seconds` (when the Messages page was
+  last loaded; `0` before watching starts),
+  `messages_control_page_reloads_total{kind=…}` (`done`, of which `forced`
+  past a busy page, and `failed`),
   `messages_control_digest_scheduled` (`1` when `digest.time` is configured on
   this watcher),
   `messages_control_digest_scheduled_since_timestamp_seconds`,
@@ -191,9 +196,24 @@ container, and firewall the port to that proxy.
 - `/api/status`, `/api/events?since&limit`, `/api/events/:id`, `/api/review`, `/api/policies`,
   `/api/verdicts`; `POST /api/act {id, action}`, `POST /api/undo {event}`,
   `POST /api/scan {includeSeen, checkPictures, trashSpam, processAll}`,
-  `POST /api/digest {since}` —
+  `POST /api/digest {since}`, `POST /api/refresh` —
   all behind `Authorization: Bearer <api.token>`. The token is generated on
   the first run and written to the config; the dashboard asks for it once.
+- Page freshness. Google pushes new texts to the open page, but the push can
+  stop with nothing on the page to show it, so the watcher reloads the page
+  once it is `reloadMinutes` (20) old. A reload waits for a running scan,
+  read or send and is retried every few seconds; a page still busy 10 minutes
+  past due is reloaded anyway. `/api/status` and `/healthz` report it as
+  `page: {loadedAt, ageSeconds, overdueSeconds, stale, reloads, forced,
+  failures}`. A text can therefore be missing from every answer for up to
+  `ageSeconds`. `POST /api/refresh` reloads now (after the page goes idle)
+  and answers `{ok, page}` once what the reloaded list shows is recorded, so
+  `/api/messages` is current when it returns; use it before trusting "nothing
+  new". It takes a few seconds (over a minute on an empty inbox), and
+  answers 409 if the page stays busy for a minute, the reload fails or the
+  list is not recorded within 150 seconds, a failed database write
+  included. A pairing recovery is never interrupted by a reload. A `stale` page (reloads failing for more than a
+  period past the forced reload) makes the watcher unhealthy.
 - `/api/messages`, `/api/messages/stream`, `/api/threads`,
   `/api/threads/:id/messages`, `POST /api/send` — message events, queries
   and sending, below.
