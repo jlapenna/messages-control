@@ -103,18 +103,21 @@ test('a page without the logger says so after looking for a minute', () => {
   assert.deepEqual(sent.map((e) => e.event), ['untapped']);
 });
 
-test('a connection the page closed itself is reported but is no reason to reload', () => {
+test('a connection the page closed itself counts as taken by another tab', () => {
   let now = 0;
   const m = createClientMonitor({ now: () => now, log: () => {} });
   m.record({ event: 'tapped' });
   m.record({ event: 'bound', time: 0 });
   m.record({ event: 'disconnect', time: 0 });
-  now = 30 * MIN;
-  assert.equal(m.reloadReason(), null, 'another browser may hold the session');
-  assert.deepEqual([m.status().connected, m.status().paused, m.status().downSeconds], [false, true, 1800]);
+  now = 29 * MIN;
+  assert.equal(m.reloadReason(), null, 'another tab may hold the session');
+  assert.deepEqual([m.status().connected, m.status().paused, m.status().taken, m.yielding(), m.status().downSeconds], [false, true, true, true, 1740]);
+  // The RCS connection's lines do not bring the session back.
   m.record({ event: 'listen', attempt: 1, time: now });
-  now += 3 * MIN;
-  assert.match(m.reloadReason(), /down for 33 min/, 'a new attempt that never binds is one');
+  m.record({ event: 'bound', time: now });
+  now = 31 * MIN;
+  assert.deepEqual([m.status().connected, m.yielding()], [false, false]);
+  assert.match(m.reloadReason(), /took the session 31 min ago/);
 });
 
 test('the connection is described in one line, and a page load starts its counts over', () => {
@@ -126,7 +129,7 @@ test('the connection is described in one line, and a page load starts its counts
   m.record({ event: 'bound', time: 0 });
   m.record({ event: 'received', time: 5 * MIN });
   now = 65 * MIN;
-  assert.equal(m.describe(), 'connection up, last event received 60 min before, last message from Google 60 min before, session unknown, events {"bound":1,"received":1}');
+  assert.equal(m.describe(), 'connection up, last event received 60 min before, last message from Google 60 min before, last update from the phone never, session unknown, events {"bound":1,"received":1}');
   m.record({ event: 'error', code: 14, time: now });
   now += 2 * MIN;
   assert.match(m.describe(), /^connection down 2 min, last event error 2 min before/);
@@ -163,6 +166,47 @@ test('a session the phone ended is a reason to reload at once; one another brows
   assert.equal(m.status().session, 'DISCONNECTED');
 });
 
+test('a session another browser took reads as down, and is taken back after half an hour', () => {
+  let now = 0;
+  const m = createClientMonitor({ now: () => now, log: () => {} });
+  m.record({ event: 'tapped' });
+  m.record({ event: 'session', status: 'ACTIVE', time: 0 });
+  m.record({ event: 'bound', time: 0 });
+  assert.deepEqual([m.status().connected, m.status().taken], [true, false]);
+  now = 10 * MIN;
+  m.record({ event: 'session', status: 'INACTIVE_PREEMPTED', time: now });
+  m.record({ event: 'session', status: 'DISCONNECTED', time: now });
+  m.record({ event: 'disconnect', time: now });
+  // The page's other connection (RCS) keeps rebinding and logs the same lines.
+  now = 12 * MIN;
+  m.record({ event: 'listen', attempt: 2, time: now });
+  m.record({ event: 'bound', time: now });
+  m.record({ event: 'received', time: now });
+  assert.deepEqual([m.status().connected, m.status().taken, m.status().downSeconds], [false, true, 120]);
+  now = 39 * MIN;
+  assert.equal(m.reloadReason(), null, 'the other browser keeps it for half an hour');
+  now = 41 * MIN;
+  assert.equal(m.reloadReason(), 'another browser took the session 31 min ago and no text has reached the page since');
+  m.reset();
+  m.record({ event: 'tapped' });
+  m.record({ event: 'session', status: 'ACTIVE', time: now });
+  assert.deepEqual([m.status().connected, m.status().taken, m.reloadReason()], [null, false, null], 'an active session without a bind seen is not yet known to be connected');
+  m.record({ event: 'bound', time: now });
+  assert.equal(m.status().connected, true);
+});
+
+test('updates the phone pushes are counted by type', () => {
+  let now = 0;
+  const m = createClientMonitor({ now: () => now, log: () => assert.fail('pushes are not logged one by one') });
+  m.record({ event: 'tapped' });
+  for (const kind of [2, 2, 5, 6, 3]) m.record({ event: 'push', kind, time: 60000 });
+  for (const kind of ['2', 100, -1, null]) m.record({ event: 'push', kind });
+  assert.deepEqual(m.status().events, { push_conversations: 2, push_settings: 1, push_alert: 1, push_3: 1 });
+  assert.equal(m.status().pushAt, 60000);
+  now = 5 * MIN;
+  assert.match(m.describe(), /last update from the phone 4 min before/);
+});
+
 test('a new build of the page is a reason to reload', () => {
   const m = createClientMonitor({ log: () => {} });
   m.record({ event: 'new_version' });
@@ -185,5 +229,7 @@ test('session, activity and new-build lines are passed on; other lines from thos
   logger.log('I', 'WebActivityService', 'Notifying backend of activity');
   logger.log('I', 'WEB_ONLY_APP_UPDATE_SERVICE', 'New version detected');
   logger.log('I', 'BugleBackendService', 'disconnect');
-  assert.deepEqual(sent.slice(1).map(({ time, ...e }) => e), [{ event: 'session', status: 'INACTIVE_LACK_OF_ACTIVITY' }, { event: 'user_inactive' }, { event: 'activity_notified' }, { event: 'new_version' }]);
+  logger.log('I', 'BugleBackendService', '[RPC] Received push update. type: 2 timestamp: 1796765098380000 sId: 0e1f tachyonId: 9a8b');
+  logger.log('I', 'BugleBackendService', '[RPC] Received response for 0e1f');
+  assert.deepEqual(sent.slice(1).map(({ time, ...e }) => e), [{ event: 'session', status: 'INACTIVE_LACK_OF_ACTIVITY' }, { event: 'user_inactive' }, { event: 'activity_notified' }, { event: 'new_version' }, { event: 'push', kind: 2 }]);
 });

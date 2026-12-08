@@ -20,14 +20,14 @@ Two rules for anything built on this:
 | Piece | What it is | How it shows itself |
 | --- | --- | --- |
 | Logger | One class keeps the client's recent log lines (about 300 KB) and every service writes to it: `<ISO time> <severity> <tag> <text>`. Console output is off unless a server flag turns it on. | **Seen live.** `client-log.js` wraps its `log()`. |
-| Connection ("Tachyon") | A long-lived `ReceiveMessages` stream to `instantmessaging` on Google's servers. The page rebinds when the stream ends, errors, or stays silent past a server-set interval. Tag `TachyonClient`. | **Seen live**: the stream ends or is cancelled (code 1) every 5 to 15 minutes and rebinds within a second. |
+| Connection ("Tachyon") | A long-lived `ReceiveMessages` stream to `instantmessaging` on Google's servers. The page keeps two, one to the phone and one for RCS (`JibeRcsBackendService`), and both log the same `TachyonClient` lines: connection lines alone do not say the phone's one is up. The page rebinds when the stream ends, errors, or stays silent past a server-set interval. Tag `TachyonClient`. | **Seen live**: the stream ends or is cancelled (code 1) every 5 to 15 minutes and rebinds within a second. |
 | Pull fallback | Next to the stream, the page polls `PullMessages`; it starts when the stream has not delivered in time, and its interval differs for an active and an idle user. Logged as "Starting manual PullMessages polling" and "Stopping …". | **Seen live**: starts 3 s after a bind without data, polls every 3 s for an active user and every 60 s for an idle one (server-set), and stopped 7 s later once the stream delivered. |
 | Session | The phone grants the page a session and can end it. Tag `BaseBugleSessionService`, line `Session status: <status>`. | **Seen live**: `UNKNOWN`, then `ACTIVE` at load. The ended statuses are **read**. See below. |
 | Activity | `WebActivityService` counts the user as active while the window has focus and there was a trusted click, key, touch or wheel event in the last 2 minutes. While active it tells the phone once a minute ("Notifying backend of activity"). After 2 minutes without input it logs "User is inactive". | **Seen live**: one "Notifying backend of activity" a minute after load, "User is inactive" a minute later, then nothing. |
 | Store | An NgRx store with about 300 named actions (`[Conversations] CONVERSATION_UPDATE`, `[Messages] MESSAGE_UPDATE`, `[App] SET_DISCONNECTED_WITH_REASON`, …). Every dispatched action is logged under the tag `NGRX` with its type and a few fields (`[UserAlert] USER_ALERT_UPDATE type: 4`). | **Seen live.** Not hooked. |
-| Phone updates | Each update the phone pushes is logged by `BugleBackendService` as `[RPC] Received push update. type: <n> timestamp: … sId: … tachyonId: …`; each request to the phone as `[RPC] Make request <id> type: <n>`. | **Seen live.** Not hooked. |
+| Phone updates | Each update the phone pushes is logged by `BugleBackendService` as `[RPC] Received push update. type: <n> timestamp: … sId: … tachyonId: …`; each request to the phone as `[RPC] Make request <id> type: <n>`. Push types: 2 conversations (and their latest message), 5 settings, 6 an alert from the phone (session, battery, data connection); 3, 4, 7 and 10 exist and are not yet identified. Request types: 16 start a session, 31 capabilities, 1 list conversations, 22 report user activity. | **Seen live** (2, 5, 6; 16, 31, 1, 22). Pushes are counted by type. |
 | Tab lock | `WebExclusiveTabService` logs "Taking exclusive tab lock": one tab per profile holds the session. | **Seen live.** |
-| New build | `WEB_ONLY_APP_UPDATE_SERVICE` logs "New version detected", then shows a "Refresh" toast. | **Read.** |
+| New build | `WEB_ONLY_APP_UPDATE_SERVICE` logs "New version detected", then shows a "Refresh" toast. | **Seen live** on 2026-12-08; the watcher reloaded on it. |
 
 ## Sessions: why an unattended page goes stale
 
@@ -56,8 +56,12 @@ it (`session_inactive_lack_of_activity`), so the next occurrence is recorded.
 What the watcher does with it (`src/page-client.js`):
 
 - Reloads when the session ends for lack of activity or by timeout.
-- Does not reload a session another browser took: that would take it back
-  from whoever is using it.
+- Leaves a session another browser took to that browser for 30 minutes,
+  then reloads to take it back. Seen live on 2026-12-08: a browser took the
+  session two minutes after a reload, and the page stayed deaf for 46
+  minutes, missing two texts, while its RCS connection kept rebinding and
+  the watcher reported it connected. A session that is not `ACTIVE` now
+  counts as down whatever the connection lines say.
 - Reloads when the page logs a new build, unless the page has closed its
   connection itself: a second tab taking the tab lock disconnects the page
   without a takeover status.
@@ -66,12 +70,28 @@ What the watcher does with it (`src/page-client.js`):
   it sees user activity ("Waiting for user activity to mark messages as
   read"), which sends read receipts.
 
+## Texts that reached the page late
+
+The first day of the missed-push record (2026-12-08) showed two cases that
+the session does not explain. Both were sent by the account holder, not
+received:
+
+- Four texts sent at about 18:39 UTC appeared in the page together at 19:04,
+  25 minutes later. A scheduled reload at 18:49 did not show them either, so
+  the phone had not yet passed them on: no reload would have helped.
+- A reaction sent at 19:07 appeared only with the reload at 20:34, 87 minutes
+  later, on a page whose connection was up and whose session was `ACTIVE`.
+
+Incoming texts in the same conversation arrived within seconds throughout.
+Whether the phone pushed the reaction and the page dropped it, or the phone
+never pushed it, is not known: pushes were not yet counted by type. They are
+now, and the record of a missed text says when the phone last pushed.
+
 ## Hooks not taken yet
 
-- **Phone updates and actions from the log.** The `NGRX` and "Received push
-  update" lines already pass through the logger the watcher reads. Counting
-  them by type would show whether the phone is still pushing, without a new
-  hook; mapping the type numbers to their meaning comes first.
+- **Actions from the log.** The `NGRX` lines already pass through the logger
+  the watcher reads; `[UserAlert] USER_ALERT_UPDATE type: <n>` would show
+  the phone's battery and data-connection alerts.
 - **The action stream.** Wrapping the store's dispatch would give every action
   with its payload: a new message as data, with ids and times, instead of a
   change in the list's text. It would remove the "two identical texts count

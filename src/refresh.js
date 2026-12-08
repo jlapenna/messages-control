@@ -13,7 +13,7 @@
 // A page still busy `forceAfter` past due is taken for stuck and reloaded
 // anyway, unless it is held: a pairing recovery drives the page itself for
 // as long as the phone takes, and loads it when it is done.
-export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000, isBusy, isHeld = () => false, reason = () => null, reasonGap = 10 * 60000, reload, settle = async () => true, now = Date.now, log = console.warn, setTimer = setInterval }) {
+export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000, isBusy, isHeld = () => false, defer = () => false, reason = () => null, reasonGap = 10 * 60000, reload, settle = async () => true, now = Date.now, log = console.warn, setTimer = setInterval }) {
   const state = { loadedAt: now(), reloads: 0, forced: 0, triggered: 0, failures: 0 };
   let running = null;
 
@@ -53,6 +53,9 @@ export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000,
     const why = age >= reasonGap ? reason() : null;
     wantedSince = why ? (wantedSince ?? now()) : null;
     if (age < every && !why) return;
+    // The periodic reload waits while the caller says so (another browser
+    // has the session); a reload for a reason does not.
+    if (!why && defer()) return;
     const due = Math.min(state.loadedAt + every, wantedSince ?? Infinity);
     if (await isBusy()) {
       if (now() - due < forceAfter) return;
@@ -92,7 +95,7 @@ export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000,
       // The same deadline tick() works to: the period, or sooner when a
       // reason asked for a reload (cleared when the reason goes or the page
       // loads).
-      const overdue = Math.max(0, now() - Math.min(state.loadedAt + every, wantedSince ?? Infinity));
+      const overdue = wantedSince == null && defer() ? 0 : Math.max(0, now() - Math.min(state.loadedAt + every, wantedSince ?? Infinity));
       return { loadedAt: state.loadedAt, ageSeconds: Math.floor(age / 1000), overdueSeconds: Math.floor(overdue / 1000), stale: overdue > 2 * forceAfter, reloads: state.reloads, forced: state.forced, triggered: state.triggered, failures: state.failures };
     },
     stop: () => clearInterval(timer),

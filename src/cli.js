@@ -561,7 +561,7 @@ async function main() {
       // with what the page's connection looked like while it was missing.
       const by = event.found === 'load' ? (beforeLoad ? 'reload' : 'start') : 'push';
       found[by]++;
-      if (by === 'reload') console.warn(`Text found only by reloading (${event.direction === 'out' ? 'sent from the phone' : 'incoming'}): the page had been loaded ${Math.round(beforeLoad.ageSeconds / 60)} min; before the reload: ${beforeLoad.client}.`);
+      if (by === 'reload') console.warn(`Text found only by reloading (${event.direction === 'out' ? 'sent from the phone or another browser' : 'incoming'}): the page had been loaded ${Math.round(beforeLoad.ageSeconds / 60)} min; before the reload: ${beforeLoad.client}.`);
     },
     onClientLog: (entry) => clientMonitor.record(entry),
     onFailing: (message) => console.error(message),
@@ -850,6 +850,9 @@ async function main() {
     // when it stays down, rather than waiting out the timer.
     reason: () => clientMonitor.reloadReason(),
     isHeld: () => exiting || mending,
+    // Another browser has the session: the periodic reload would take it
+    // back before the monitor's own wait is over.
+    defer: () => clientMonitor.yielding(),
     // Recording: message-events.js is writing down what the list shows.
     isBusy: () => page.evaluate(() => !!(globalThis.MessagesControlScanning || globalThis.MessagesControlReading || globalThis.MessagesControlRecording)).catch(() => true),
     // The clock starts over as soon as the new document is there, before

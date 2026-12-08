@@ -387,8 +387,8 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     pageLoaded: gauge('messages_control_page_loaded_timestamp_seconds', 'When the Messages page was last loaded (0 before the watcher starts watching). Texts pushed since may be missing until the next load.'),
     pageReloads: counter('messages_control_page_reloads_total', 'Page reloads since the process started, by kind: done (all), of which forced (past a busy page) and triggered (the page reported its connection down), and failed.', ['kind']),
     found: counter('messages_control_messages_found_total', 'Texts recorded since the process started, by how they were found: push (the open page showed them), reload (only a page reload showed them: a missed push), start (already there when the watcher started).', ['by']),
-    clientDown: gauge('messages_control_page_client_down_seconds', "How long the page's connection to Google has been down (0 while it is up)."),
-    clientEvents: counter('messages_control_page_client_events_total', "Connection events the page's client logged since the page was loaded, by event.", ['event']),
+    clientDown: gauge('messages_control_page_client_down_seconds', "How long the page has been cut off: its connection to Google down, or its session with the phone ended or taken by another browser (0 while it is up)."),
+    clientEvents: counter('messages_control_page_client_events_total', "Events the page's client logged since the page was loaded, by event: connection events, session_<status>, and push_<type> for each update the phone pushed.", ['event']),
     digestScheduled: gauge('messages_control_digest_scheduled', '1 when the watcher has a daily digest schedule configured (digest.time).'),
     digestScheduledSince: gauge('messages_control_digest_scheduled_since_timestamp_seconds', 'Unix timestamp when the current daily digest schedule was enabled or changed (0 if not scheduled).'),
     digestLastRun: gauge('messages_control_digest_last_run_timestamp_seconds', 'When the watcher last attempted a scheduled daily digest delivery (0 if never).'),
@@ -405,7 +405,7 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
   // Exported only once the page has reported, so 0 means "not" and never
   // "not known yet".
   m.clientTapped = new Gauge({ name: 'messages_control_page_client_tapped', help: "1 when the watcher is reading the Messages page's own client log, 0 when it could not find it (Google changed the page).", registers: [] });
-  m.clientConnected = new Gauge({ name: 'messages_control_page_client_connected', help: "1 when the page's client has a working connection to Google, 0 while it is down.", registers: [] });
+  m.clientConnected = new Gauge({ name: 'messages_control_page_client_connected', help: "1 when the page's client has a working connection to Google and an active session with the phone, 0 otherwise.", registers: [] });
   const digestLastOk = new Gauge({ name: 'messages_control_digest_last_ok', help: '1 when the last scheduled daily digest succeeded, 0 when it failed.', registers: [] });
   m.up.set(1);
   m.buildInfo.set({ commit: commit ?? 'unknown' }, 1);
