@@ -4,9 +4,16 @@
     "github>jlapenna/repo-tools//renovate-preset"
   ],
   "constraints": {
-    "npm": "^12.0.0"
+    "npm": "^11.0.0"
   },
   "packageRules": [
+    {
+      "description": "Keep Renovate's npm on 11 (see #176). npm 12 defaults to allow-git=none, so Renovate's lockfile maintenance, which deletes and re-resolves the lockfile, fails with EALLOWGIT on the direct Git dependency on repo-tools. Lift this when Renovate can regenerate the lockfile with a root-only Git opt-in or that dependency is migrated.",
+      "matchDepNames": [
+        "npm"
+      ],
+      "allowedVersions": "<12"
+    },
     {
       "description": "undici is overridden only to patch nx's exact undici 7.29.0 pin (package.json overrides). Keep the override on nx's own major: Renovate's 8.x bump (#51) both crosses nx's tested major and, through the hosted lock regeneration, drops the peer-installed undici so npm ci fails. Lift this when nx depends on undici 8.",
       "matchPackageNames": [
