@@ -253,6 +253,22 @@ test('a saved contact\'s number lands in their conversation, and the CLI sends t
   assert.ok(!mock.actions().some((a) => a.text === 'not sent'));
 });
 
+test("the page's own connection log reaches the status, from before the watcher arrived", async () => {
+  const client = async () => (await (await api('/api/status')).json()).page.client;
+  const first = await until(async () => ((await client()).tapped ? client() : null), 20000, 'the client log tapped');
+  assert.equal(first.connected, true, JSON.stringify(first));
+  assert.deepEqual(first.events, { listen: 1, bound: 1 }, 'lines logged while the page loaded are replayed');
+  mock.clientLogs('Tachyon bind error occurred: 14');
+  const down = await until(async () => ((await client()).connected === false ? client() : null), 20000, 'the connection reported down');
+  assert.equal(down.last, 'error');
+  mock.clientLogs('ReceiveMessages request id: r2, instanceId: 0');
+  await until(async () => ((await client()).connected ? true : null), 20000, 'the connection reported back');
+  const metrics = await (await api('/metrics')).text();
+  assert.match(metrics, /^messages_control_page_client_tapped 1$/m);
+  assert.match(metrics, /^messages_control_page_client_connected 1$/m);
+  assert.match(metrics, /^messages_control_page_client_events_total\{event="error"\} 1$/m);
+});
+
 test('a text whose push never reached the page is in the log as soon as a refresh answers', async () => {
   const texts = async () => (await (await api('/api/messages?thread=t-rcs')).json()).map((r) => r.text);
   const before = (await (await api('/api/status')).json()).page;

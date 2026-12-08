@@ -87,7 +87,7 @@ test('failed reloads are retried, counted, and end in a stale page', async () =>
   assert.equal(refresh.status().stale, false);
   t.now = 51 * MIN;
   await refresh.tick();
-  assert.deepEqual({ ...refresh.status(), loadedAt: undefined }, { loadedAt: undefined, ageSeconds: 51 * 60, overdueSeconds: 31 * 60, stale: true, reloads: 0, forced: 0, failures: 2 });
+  assert.deepEqual({ ...refresh.status(), loadedAt: undefined }, { loadedAt: undefined, ageSeconds: 51 * 60, overdueSeconds: 31 * 60, stale: true, reloads: 0, forced: 0, triggered: 0, failures: 2 });
   t.fail = false;
   await refresh.tick();
   assert.equal(refresh.status().stale, false);
@@ -136,4 +136,61 @@ test('refreshNow answers only once the reloaded list is recorded', async () => {
   order.length = 0;
   await refresh.tick();
   assert.deepEqual(order, ['reload'], 'the periodic reload does not wait for it');
+});
+
+test('a reason reloads the page before its period, but not right after a load', async () => {
+  let why = 'the connection is down';
+  const { t, refresh } = setup({ every: 180 * MIN, reason: () => why });
+  t.now = 9 * MIN;
+  await refresh.tick();
+  assert.equal(t.reloads, 0, 'a page loaded minutes ago is not reloaded again');
+  t.now = 10 * MIN;
+  await refresh.tick();
+  assert.equal(t.reloads, 1);
+  assert.equal(refresh.status().triggered, 1);
+  assert.equal(t.logs[0], 'Reloading the page: the connection is down.');
+  t.now = 19 * MIN;
+  await refresh.tick();
+  assert.equal(t.reloads, 1, 'a reason that persists waits out the gap again');
+  why = null;
+  t.now = 60 * MIN;
+  await refresh.tick();
+  assert.equal(t.reloads, 1, 'without a reason only the period reloads');
+});
+
+test('a reason waits for a busy page, then forces the reload', async () => {
+  const { t, refresh } = setup({ every: 180 * MIN, reason: () => 'down' });
+  t.busy = true;
+  t.now = 30 * MIN;
+  await refresh.tick();
+  t.now = 39 * MIN;
+  await refresh.tick();
+  assert.equal(t.reloads, 0);
+  t.now = 40 * MIN;
+  await refresh.tick();
+  assert.equal(t.reloads, 1);
+  assert.deepEqual([refresh.status().forced, refresh.status().triggered], [1, 1]);
+});
+
+test('a reload wanted for a reason that keeps failing ends in a stale page, until the reason goes', async () => {
+  let why = 'down';
+  const { t, refresh } = setup({ every: 180 * MIN, reason: () => why });
+  t.fail = true;
+  t.now = 10 * MIN;
+  await refresh.tick();
+  assert.deepEqual([refresh.status().failures, refresh.status().stale], [1, false]);
+  t.now = 31 * MIN;
+  await refresh.tick();
+  assert.deepEqual([refresh.status().overdueSeconds, refresh.status().stale], [21 * 60, true], 'long before the period is up');
+  why = null;
+  await refresh.tick();
+  assert.deepEqual([refresh.status().overdueSeconds, refresh.status().stale], [0, false], 'the connection came back by itself');
+  why = 'down';
+  t.now = 40 * MIN;
+  await refresh.tick();
+  t.fail = false;
+  t.now = 62 * MIN;
+  assert.equal(refresh.status().stale, true);
+  await refresh.tick();
+  assert.deepEqual([refresh.status().stale, refresh.status().triggered], [false, 1], 'a reload that works clears it');
 });

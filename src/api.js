@@ -371,7 +371,9 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     dryRun: gauge('messages_control_dry_run', '1 when actions are only logged.'),
     lastScan: gauge('messages_control_last_scan_timestamp_seconds', 'When the page last finished a scan.'),
     pageLoaded: gauge('messages_control_page_loaded_timestamp_seconds', 'When the Messages page was last loaded (0 before the watcher starts watching). Texts pushed since may be missing until the next load.'),
-    pageReloads: counter('messages_control_page_reloads_total', 'Periodic and requested page reloads since the process started, by kind.', ['kind']),
+    pageReloads: counter('messages_control_page_reloads_total', 'Page reloads since the process started, by kind: done (all), of which forced (past a busy page) and triggered (the page reported its connection down), and failed.', ['kind']),
+    clientDown: gauge('messages_control_page_client_down_seconds', "How long the page's connection to Google has been down (0 while it is up)."),
+    clientEvents: counter('messages_control_page_client_events_total', "Connection events the page's client logged since the page was loaded, by event.", ['event']),
     digestScheduled: gauge('messages_control_digest_scheduled', '1 when the watcher has a daily digest schedule configured (digest.time).'),
     digestScheduledSince: gauge('messages_control_digest_scheduled_since_timestamp_seconds', 'Unix timestamp when the current daily digest schedule was enabled or changed (0 if not scheduled).'),
     digestLastRun: gauge('messages_control_digest_last_run_timestamp_seconds', 'When the watcher last attempted a scheduled daily digest delivery (0 if never).'),
@@ -385,6 +387,10 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
   };
   // Exported only once a scheduled digest has run, so an alert on 0 means a
   // real failure.
+  // Exported only once the page has reported, so 0 means "not" and never
+  // "not known yet".
+  m.clientTapped = new Gauge({ name: 'messages_control_page_client_tapped', help: "1 when the watcher is reading the Messages page's own client log, 0 when it could not find it (Google changed the page).", registers: [] });
+  m.clientConnected = new Gauge({ name: 'messages_control_page_client_connected', help: "1 when the page's client has a working connection to Google, 0 while it is down.", registers: [] });
   const digestLastOk = new Gauge({ name: 'messages_control_digest_last_ok', help: '1 when the last scheduled daily digest succeeded, 0 when it failed.', registers: [] });
   m.up.set(1);
   m.buildInfo.set({ commit: commit ?? 'unknown' }, 1);
@@ -406,7 +412,18 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     m.lastScan.set(seconds(lastScan?.time));
     m.pageLoaded.set(seconds(h.page?.loadedAt));
     m.pageReloads.reset();
-    for (const [kind, value] of [['done', h.page?.reloads], ['forced', h.page?.forced], ['failed', h.page?.failures]]) m.pageReloads.inc({ kind }, value ?? 0);
+    for (const [kind, value] of [['done', h.page?.reloads], ['forced', h.page?.forced], ['triggered', h.page?.triggered], ['failed', h.page?.failures]]) m.pageReloads.inc({ kind }, value ?? 0);
+    // Unknown is not 0: both gauges are exported only once there is an answer.
+    const client = h.page?.client;
+    for (const [g, value] of [[m.clientTapped, client?.tapped], [m.clientConnected, client?.connected]]) {
+      if (typeof value === 'boolean') {
+        g.set(value ? 1 : 0);
+        if (!registry.getSingleMetric(g.name)) registry.registerMetric(g);
+      } else registry.removeSingleMetric(g.name);
+    }
+    m.clientDown.set(client?.downSeconds ?? 0);
+    m.clientEvents.reset();
+    for (const [event, value] of Object.entries(client?.events ?? {})) m.clientEvents.inc({ event }, value);
     m.digestScheduled.set(scheduled ? 1 : 0);
     m.digestScheduledSince.set(scheduled ? seconds(digestSchedule?.since) : 0);
     m.digestLastRun.set(seconds(lastDigest?.time));

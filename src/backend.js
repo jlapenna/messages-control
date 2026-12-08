@@ -21,7 +21,7 @@ function isPictureHost(src) {
 }
 
 export class Backend {
-  constructor({ store, settings, context = null, page = null, onLog = () => {}, onMessage = () => {}, onFailing = () => {}, onRecovered = () => {} }) {
+  constructor({ store, settings, context = null, page = null, onLog = () => {}, onMessage = () => {}, onClientLog = () => {}, onFailing = () => {}, onRecovered = () => {} }) {
     this.store = store;
     this.settings = settings;
     this.context = context;
@@ -29,6 +29,7 @@ export class Backend {
     this.onLog = onLog;
     // A new message seen in the conversation list (standalone runner only).
     this.onMessage = onMessage;
+    this.onClientLog = onClientLog;
     // Consecutive classify failures; a run of them means the endpoint is
     // down, not one bad message. The watcher keeps running through it.
     this.onFailing = onFailing;
@@ -92,6 +93,9 @@ export class Backend {
           // A failed write throws, so the page does not take the message
           // for recorded (message-events.js reports it again).
           await this.onMessage(msg.event ?? {});
+          return { ok: true };
+        case 'clientLog':
+          this.onClientLog(msg.entry ?? {});
           return { ok: true };
         case 'clearLog':
           await this.withLog(() => {

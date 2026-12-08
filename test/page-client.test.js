@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+import { createClientMonitor } from '../src/page-client.js';
+
+const MIN = 60000;
+
+test('a connection that rebinds at once is never a reason to reload', () => {
+  let now = 0;
+  const logs = [];
+  const m = createClientMonitor({ now: () => now, log: (l) => logs.push(l) });
+  assert.equal(m.status().tapped, null, 'not known before the page reports');
+  m.record({ event: 'tapped', time: 0 });
+  for (const event of ['listen', 'bound']) m.record({ event, time: now });
+  assert.equal(m.status().connected, true);
+  now = 20 * MIN;
+  m.record({ event: 'ended', time: now });
+  m.record({ event: 'listen', attempt: 2, time: now + 500 });
+  assert.equal(m.status().connected, false);
+  m.record({ event: 'bound', time: now + 900 });
+  m.record({ event: 'ended', time: now + 1000 });
+  m.record({ event: 'bound', time: now + 8000 });
+  now = 40 * MIN;
+  assert.equal(m.reloadReason(), null);
+  assert.deepEqual(m.status().events, { listen: 2, bound: 3, ended: 2 });
+  assert.deepEqual(logs, ['Page client: listen', 'Page client: bound', 'Page client: ended', 'Page client: listen (attempt 2)', 'Page client: bound', 'Page client: ended', 'Page client: connection back after 7 s.', 'Page client: bound']);
+});
+
+test('a connection down for three minutes is a reason; a received message ends it', () => {
+  let now = 0;
+  const m = createClientMonitor({ now: () => now, log: () => {} });
+  m.record({ event: 'bound', time: 0 });
+  now = 10 * MIN;
+  m.record({ event: 'error', code: 14, time: now });
+  now += 2 * MIN;
+  assert.equal(m.reloadReason(), null, 'the page gets time to mend it');
+  now += MIN;
+  assert.equal(m.reloadReason(), "the page's connection to Google has been down for 3 min (last: error)");
+  assert.equal(m.status().downSeconds, 180);
+  m.record({ event: 'received', time: now });
+  assert.equal(m.reloadReason(), null);
+  assert.equal(m.status().receivedAt, now);
+  m.record({ event: 'error', code: 14, time: now });
+  m.reset();
+  now += 10 * MIN;
+  assert.equal(m.reloadReason(), null, 'a page load starts over');
+});
+
+test('a page whose log cannot be found is reported, and unknown lines are ignored', () => {
+  const logs = [];
+  const m = createClientMonitor({ log: (l) => logs.push(l) });
+  m.record({ event: 'untapped' });
+  m.record({ event: 'something new' });
+  m.record(null);
+  assert.equal(m.status().tapped, false);
+  assert.equal(m.status().connected, null);
+  assert.match(logs[0], /not found/);
+  assert.deepEqual(m.status().events, {});
+});
+
+// client-log.js against a stand-in for Google's bundle: a namespace of
+// oddly named classes, one of which is the logger.
+function page({ withLogger = true } = {}) {
+  const sent = [];
+  const timers = [];
+  class Other { log() {} }
+  class Lg {
+    constructor() { this.o = []; this.j = 0; }
+    log(a, b, c) { const d = `${new Date().toISOString()} ${a} ${b} ${c}`; a !== 'T' && this.o.push(d); }
+  }
+  const sandbox = {
+    console: { warn: () => {} }, Date, Number, String, Object, Array, Function,
+    setTimeout: (fn) => timers.push(fn),
+    chrome: { runtime: { sendMessage: async (msg) => sent.push(JSON.parse(JSON.stringify(msg.entry))) } },
+    default_mw: withLogger ? { a: 1, Xy: Other, my: Lg, get broken() { throw new Error('no'); } } : { Xy: Other },
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(fs.readFileSync(new URL('../client-log.js', import.meta.url), 'utf8'), sandbox);
+  return { sent, timers, Lg };
+}
+
+test('the page log is found by its shape, replayed, and only connection lines leave the page', () => {
+  const { sent, Lg } = page();
+  assert.deepEqual(sent.map((e) => e.event), ['tapped']);
+  const logger = new Lg();
+  logger.o.push('2026-12-06T07:49:00.000Z I TachyonClient listenForIncomingMessages attempt 1', '2026-12-06T07:49:01.000Z I PubSub [Conversations] secret text', 'garbage');
+  logger.log('I', 'PubSub', 'a private thing');
+  assert.deepEqual(sent.slice(1), [{ event: 'listen', attempt: 1, time: Date.parse('2026-12-06T07:49:00.000Z'), replayed: true }]);
+  logger.log('I', 'TachyonClient', 'ReceiveMessages request id: abc, instanceId: 3');
+  logger.log('I', 'TachyonClient', 'Received message 12345, instanceId: 3');
+  logger.log('I', 'TachyonClient', 'Tachyon rebind reason: undefined, instanceId: 3');
+  logger.log('E', 'TachyonClient', 'Tachyon bind error occurred: 14');
+  logger.log('I', 'TachyonClient', 'something Google added later');
+  assert.deepEqual(sent.slice(2).map(({ time, ...e }) => e), [{ event: 'bound' }, { event: 'received' }, { event: 'rebind', reason: 'undefined' }, { event: 'error', code: 14 }]);
+  assert.equal(logger.o.length, 9, "the page's own log still gets every line");
+});
+
+test('a page without the logger says so after looking for a minute', () => {
+  const { sent, timers } = page({ withLogger: false });
+  assert.deepEqual(sent, []);
+  for (let i = 0; i < 59; i++) timers[i]();
+  assert.deepEqual(sent.map((e) => e.event), ['untapped']);
+});
+
+test('a connection the page closed itself is reported but is no reason to reload', () => {
+  let now = 0;
+  const m = createClientMonitor({ now: () => now, log: () => {} });
+  m.record({ event: 'tapped' });
+  m.record({ event: 'bound', time: 0 });
+  m.record({ event: 'disconnect', time: 0 });
+  now = 30 * MIN;
+  assert.equal(m.reloadReason(), null, 'another browser may hold the session');
+  assert.deepEqual([m.status().connected, m.status().paused, m.status().downSeconds], [false, true, 1800]);
+  m.record({ event: 'listen', attempt: 1, time: now });
+  now += 3 * MIN;
+  assert.match(m.reloadReason(), /down for 33 min/, 'a new attempt that never binds is one');
+});
