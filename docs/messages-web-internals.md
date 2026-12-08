@@ -3,7 +3,8 @@
 What the page's own code does, for choosing where Messages Control hooks into
 it. Read from Google's public JavaScript on 2026-12-08 (bundle
 `messagesweb.mw.en_US.7XVZUsIF6vQ`: the base module and its 43 lazily loaded
-modules, 6.5 MB). Nothing here came from a signed-in session.
+modules, 6.5 MB), then checked the same day against the paired watcher's own
+page through its debug port (`debug-port`, see the usage guide), read-only.
 
 Two rules for anything built on this:
 
@@ -20,10 +21,12 @@ Two rules for anything built on this:
 | --- | --- | --- |
 | Logger | One class keeps the client's recent log lines (about 300 KB) and every service writes to it: `<ISO time> <severity> <tag> <text>`. Console output is off unless a server flag turns it on. | **Seen live.** `client-log.js` wraps its `log()`. |
 | Connection ("Tachyon") | A long-lived `ReceiveMessages` stream to `instantmessaging` on Google's servers. The page rebinds when the stream ends, errors, or stays silent past a server-set interval. Tag `TachyonClient`. | **Seen live**: the stream ends or is cancelled (code 1) every 5 to 15 minutes and rebinds within a second. |
-| Pull fallback | Next to the stream, the page polls `PullMessages`; it starts when the stream has not delivered in time, and its interval differs for an active and an idle user. Logged as "Starting manual PullMessages polling". | **Seen live** a few seconds after most binds. |
-| Session | The phone grants the page a session and can end it. Tag `BaseBugleSessionService`, line `Session status: <status>`. | **Read.** See below. |
-| Activity | `WebActivityService` counts the user as active while the window has focus and there was a trusted click, key, touch or wheel event in the last 2 minutes. While active it tells the phone once a minute ("Notifying backend of activity"). After 2 minutes without input it logs "User is inactive". | **Read.** |
-| Store | An NgRx store with about 300 named actions (`[Conversations] CONVERSATION_UPDATE`, `[Messages] MESSAGE_UPDATE`, `[App] SET_DISCONNECTED_WITH_REASON`, …). Many also pass through one "PubSub" function that logs the action's type. | **Read.** Not hooked. |
+| Pull fallback | Next to the stream, the page polls `PullMessages`; it starts when the stream has not delivered in time, and its interval differs for an active and an idle user. Logged as "Starting manual PullMessages polling" and "Stopping …". | **Seen live**: starts 3 s after a bind without data, polls every 3 s for an active user and every 60 s for an idle one (server-set), and stopped 7 s later once the stream delivered. |
+| Session | The phone grants the page a session and can end it. Tag `BaseBugleSessionService`, line `Session status: <status>`. | **Seen live**: `UNKNOWN`, then `ACTIVE` at load. The ended statuses are **read**. See below. |
+| Activity | `WebActivityService` counts the user as active while the window has focus and there was a trusted click, key, touch or wheel event in the last 2 minutes. While active it tells the phone once a minute ("Notifying backend of activity"). After 2 minutes without input it logs "User is inactive". | **Seen live**: one "Notifying backend of activity" a minute after load, "User is inactive" a minute later, then nothing. |
+| Store | An NgRx store with about 300 named actions (`[Conversations] CONVERSATION_UPDATE`, `[Messages] MESSAGE_UPDATE`, `[App] SET_DISCONNECTED_WITH_REASON`, …). Every dispatched action is logged under the tag `NGRX` with its type and a few fields (`[UserAlert] USER_ALERT_UPDATE type: 4`). | **Seen live.** Not hooked. |
+| Phone updates | Each update the phone pushes is logged by `BugleBackendService` as `[RPC] Received push update. type: <n> timestamp: … sId: … tachyonId: …`; each request to the phone as `[RPC] Make request <id> type: <n>`. | **Seen live.** Not hooked. |
+| Tab lock | `WebExclusiveTabService` logs "Taking exclusive tab lock": one tab per profile holds the session. | **Seen live.** |
 | New build | `WEB_ONLY_APP_UPDATE_SERVICE` logs "New version detected", then shows a "Refresh" toast. | **Read.** |
 
 ## Sessions: why an unattended page goes stale
@@ -43,9 +46,12 @@ new session.
 Messages Control's page has focus but no person, so by the page's own rule its
 user is idle and it never tells the phone otherwise. That makes
 `INACTIVE_LACK_OF_ACTIVITY` the likely cause of the 15 hours of stale data on
-2026-12-06 (issue #205), when no reload ran. This is **read, not seen**: the
-alert has not yet been observed on the live watcher, and how long the phone
-waits is set on the phone.
+2026-12-06 (issue #205), when no reload ran. The first half is **seen live**:
+the watcher's page reported activity once after loading, declared its user
+inactive two minutes in, and reported nothing after. The second half is
+**read, not seen**: the phone ending the session has not yet been observed,
+and how long it waits is set on the phone. The watcher now logs and counts
+it (`session_inactive_lack_of_activity`), so the next occurrence is recorded.
 
 What the watcher does with it (`src/page-client.js`):
 
@@ -62,7 +68,11 @@ What the watcher does with it (`src/page-client.js`):
 
 ## Hooks not taken yet
 
-- **The action stream.** Wrapping the PubSub function would give every action
+- **Phone updates and actions from the log.** The `NGRX` and "Received push
+  update" lines already pass through the logger the watcher reads. Counting
+  them by type would show whether the phone is still pushing, without a new
+  hook; mapping the type numbers to their meaning comes first.
+- **The action stream.** Wrapping the store's dispatch would give every action
   with its payload: a new message as data, with ids and times, instead of a
   change in the list's text. It would remove the "two identical texts count
   once" and "several texts at once count as the last" limits. It needs a
@@ -85,4 +95,17 @@ URL with `/exm=mw_b/ed=1/` and `m=<ids>`. Useful searches: the log tags above,
 [REA](https://github.com/morluto/rea)'s static JavaScript analysis
 (`rea-agents` 7.0.0, `analyze-javascript-application`) parsed all three files
 but produced no call, event or route facts: each file exceeded its alias-state
-limit. Its browser capture tools need a signed-in session and were not used.
+limit. Its passive page inspection (`inspect-web-page`) against the watcher's
+debug port returned the page's storage names and DOM structure, and no
+network requests in 75 seconds: the receive stream was already open when it
+attached, and an idle page makes no other request.
+
+Two things that inspection and a read of the logger's buffer showed that the
+code did not:
+
+- The profile holds 177 IndexedDB databases named
+  `<hash>_androidmessagescommon.storage.RcsConfig`. What creates one each
+  time is not established; if it is each page load, frequent reloads grow
+  the profile.
+- The page registers a service worker (`/web/` scope, cache `mw-sw-cache`)
+  with notifications denied.
