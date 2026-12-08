@@ -175,6 +175,7 @@ container, and firewall the port to that proxy.
   `messages_control_page_reloads_total{kind=…}` (`done`, of which `forced`
   past a busy page and `triggered` by a connection that stayed down, and
   `failed`),
+  `messages_control_messages_found_total{by=…}` (`push`, `reload`, `start`),
   `messages_control_page_client_tapped` and
   `messages_control_page_client_connected` (both absent until the page
   reports), `messages_control_page_client_down_seconds`,
@@ -215,11 +216,19 @@ container, and firewall the port to that proxy.
   every few seconds; a page still busy 10 minutes past due is reloaded
   anyway, and a pairing recovery is never interrupted.
   `/api/status` and `/healthz` report `page: {loadedAt, ageSeconds,
-  overdueSeconds, stale, reloads, forced, triggered, failures, client}`,
+  overdueSeconds, stale, reloads, forced, triggered, failures, client,
+  found}`,
   where `client` is `{tapped, connected, last, lastAt, receivedAt,
   downSeconds, paused, events}`. `paused` means the page closed the
   connection itself, as it does when another browser takes the session
-  over; that is reported but never triggers a reload. `tapped: false` means Google changed the page and
+  over; that is reported but never triggers a reload.
+  `page.found` counts recorded texts by how they were found: `push` (the
+  open page showed them), `reload` (only a page reload showed them, so
+  Google's push never reached the page) and `start` (already there when the
+  watcher started). Each `reload` one is logged as "Text found only by
+  reloading", with the page's age and what its connection looked like
+  before the reload; a text that arrives during the few seconds of a reload
+  counts too. `tapped: false` means Google changed the page and
   the log was not found: only the backstop reloads then. A text can still be
   missing while the connection looks up, so `POST /api/refresh` reloads now
   (after the page goes idle) and answers `{ok, page}` once what the reloaded
