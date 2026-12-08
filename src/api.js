@@ -386,6 +386,7 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     lastScan: gauge('messages_control_last_scan_timestamp_seconds', 'When the page last finished a scan.'),
     pageLoaded: gauge('messages_control_page_loaded_timestamp_seconds', 'When the Messages page was last loaded (0 before the watcher starts watching). Texts pushed since may be missing until the next load.'),
     pageReloads: counter('messages_control_page_reloads_total', 'Page reloads since the process started, by kind: done (all), of which forced (past a busy page) and triggered (the page reported its connection down), and failed.', ['kind']),
+    found: counter('messages_control_messages_found_total', 'Texts recorded since the process started, by how they were found: push (the open page showed them), reload (only a page reload showed them: a missed push), start (already there when the watcher started).', ['by']),
     clientDown: gauge('messages_control_page_client_down_seconds', "How long the page's connection to Google has been down (0 while it is up)."),
     clientEvents: counter('messages_control_page_client_events_total', "Connection events the page's client logged since the page was loaded, by event.", ['event']),
     digestScheduled: gauge('messages_control_digest_scheduled', '1 when the watcher has a daily digest schedule configured (digest.time).'),
@@ -435,6 +436,8 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
         if (!registry.getSingleMetric(g.name)) registry.registerMetric(g);
       } else registry.removeSingleMetric(g.name);
     }
+    m.found.reset();
+    for (const [by, value] of Object.entries(h.page?.found ?? {})) m.found.inc({ by }, value);
     m.clientDown.set(client?.downSeconds ?? 0);
     m.clientEvents.reset();
     for (const [event, value] of Object.entries(client?.events ?? {})) m.clientEvents.inc({ event }, value);

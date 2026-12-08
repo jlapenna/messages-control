@@ -281,11 +281,33 @@ test('a text whose push never reached the page is in the log as soon as a refres
   assert.ok((await texts()).includes('Did you get this one?'), 'recorded by the time the refresh answers');
   const { page } = await res.json();
   assert.equal(page.reloads, before.reloads + 1);
+  assert.equal(page.found.reload, before.found.reload + 1, 'counted as a text only the reload showed');
+  assert.match(await (await api('/metrics')).text(), /^messages_control_messages_found_total\{by="reload"\} [1-9]/m);
   assert.ok(page.loadedAt > before.loadedAt, 'the page counts as loaded again');
   assert.equal((await (await api('/api/status')).json()).ok, true, 'the watcher is back on the reloaded page');
   await until(async () => (await (await api('/api/status')).json()).work[0].outcome === 'success', 15000, 'a scan of the reloaded page that ran to its end');
   mock.arrive('t-rcs', 'Still there after the reload?');
   await until(async () => ((await texts()).includes('Still there after the reload?') ? true : null), 20000, 'a pushed message after the reload');
+  // The first look is over once the reloaded list has been quiet a while.
+  await sleep(11000);
+  mock.arrive('t-rcs', 'And long after it?');
+  await until(async () => ((await texts()).includes('And long after it?') ? true : null), 20000, 'a later pushed message');
+  const after = (await (await api('/api/status')).json()).page.found;
+  assert.equal(after.push, page.found.push + 1, 'a text pushed to a settled page is not counted as missed');
+});
+
+test('a missed text that shows only after the cached rows is still counted as found by the reload', async (t) => {
+  mock.cachedFirst(true);
+  t.after(() => mock.cachedFirst(false));
+  const found = async () => (await (await api('/api/status')).json()).page.found;
+  const before = await found();
+  mock.arrive('t-rcs', 'After the cached rows', { pushed: false });
+  const res = await post('/api/refresh', {});
+  assert.equal(res.status, 200, await res.clone().text());
+  const rows = await (await api('/api/messages?thread=t-rcs')).json();
+  assert.ok(rows.some((r) => r.text === 'After the cached rows'), 'recorded by the time the refresh answers');
+  const after = await found();
+  assert.deepEqual([after.reload, after.push], [before.reload + 1, before.push]);
 });
 
 test('a refresh of an empty inbox still answers', async () => {
