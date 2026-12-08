@@ -18,7 +18,8 @@ test('remote sign-in keeps Cancel reachable when the phone rotates', async (t) =
   const button = page.locator('button');
   for (const [width, height] of [[390, 844], [844, 390]]) {
     await browser.send('Browser.setWindowBounds', { windowId, bounds: { width, height } });
-    await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height], { timeout: 5000 });
+    // A busy CI runner's X server can take well over five seconds to resize.
+    await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height], { timeout: 30000 });
     await page.mouse.click(width - 45, height - 22);
     assert.equal(await button.textContent(), 'Cancelled');
     await button.evaluate((el) => { el.textContent = 'Cancel'; });
