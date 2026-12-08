@@ -235,7 +235,10 @@ container, and firewall the port to that proxy.
   when the connection has been down for 3 minutes, when the phone ends the
   page's session (it does for a page with no user activity), or when Google
   has a new build, at most once every 10 minutes. A session another browser
-  took over is left alone. [How the page works inside](messages-web-internals.md)
+  took over (Messages for web opened elsewhere and "Use here" chosen) is
+  left to it for 30 minutes and then taken back by a reload: the page cannot
+  tell when the other browser is done, and no text reaches it meanwhile. The
+  other browser then shows "Use here" again. [How the page works inside](messages-web-internals.md)
   has the details. As a backstop it also reloads a page older than `reloadMinutes`
   (180). A reload waits for a running scan, read or send and is retried
   every few seconds; a page still busy 10 minutes past due is reloaded
@@ -244,11 +247,15 @@ container, and firewall the port to that proxy.
   overdueSeconds, stale, reloads, forced, triggered, failures, client,
   found}`,
   where `client` is `{tapped, connected, last, lastAt, receivedAt,
-  downSeconds, paused, session, sessionEnded, events}`. `session` is the
-  page's last session status and `sessionEnded` the reason the phone ended
-  it, if it did. `paused` means the page closed the
-  connection itself, as it does when another browser takes the session
-  over; that is reported but never triggers a reload.
+  downSeconds, paused, session, sessionEnded, taken, pushAt, events}`.
+  `session` is the page's last session status and `sessionEnded` the reason
+  the phone ended it, if it did; `taken` means another browser or tab has
+  it. `connected` is true only with a working connection and an active
+  session: the page keeps a second connection for RCS that stays up after
+  the session is gone. `pushAt` is when the phone last pushed an update,
+  and `events` counts those as `push_conversations`, `push_settings`,
+  `push_alert` or `push_<type number>`. `paused` means the page closed the
+  connection itself.
   `page.found` counts recorded texts by how they were found: `push` (the
   open page showed them), `reload` (only a page reload showed them, so
   Google's push never reached the page) and `start` (already there when the

@@ -561,7 +561,7 @@ async function main() {
       // with what the page's connection looked like while it was missing.
       const by = event.found === 'load' ? (beforeLoad ? 'reload' : 'start') : 'push';
       found[by]++;
-      if (by === 'reload') console.warn(`Text found only by reloading (${event.direction === 'out' ? 'sent from the phone' : 'incoming'}): the page had been loaded ${Math.round(beforeLoad.ageSeconds / 60)} min; before the reload: ${beforeLoad.client}.`);
+      if (by === 'reload') console.warn(`Text found only by reloading (${event.direction === 'out' ? 'sent from the phone or another browser' : 'incoming'}): the page had been loaded ${Math.round(beforeLoad.ageSeconds / 60)} min; before the reload: ${beforeLoad.client}.`);
     },
     onClientLog: (entry) => clientMonitor.record(entry),
     onFailing: (message) => console.error(message),

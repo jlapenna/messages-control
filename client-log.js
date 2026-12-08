@@ -14,8 +14,9 @@
 // and falls back to its periodic reload.
 (() => {
   // Tachyon*: the connection. The others: the session the phone grants the
-  // page, whether the page counts its user as active, and a new build.
-  const TAG = /^(Tachyon|BaseBugleSessionService$|WebActivityService$|WEB_ONLY_APP_UPDATE_SERVICE$)/;
+  // page, each update the phone pushes (its type number only), whether the
+  // page counts its user as active, and a new build.
+  const TAG = /^(Tachyon|BaseBugleSessionService$|BugleBackendService$|WebActivityService$|WEB_ONLY_APP_UPDATE_SERVICE$)/;
   const SESSION = new Set(['ACTIVE', 'INACTIVE_LACK_OF_ACTIVITY', 'INACTIVE_TIMEOUT', 'INACTIVE_PREEMPTED', 'INACTIVE_PREEMPTED_RPC', 'DISCONNECTED']);
   const LINE = /^(\S+) ([A-Z]) (\S+) ([\s\S]*)$/;
   const report = (entry) =>
@@ -27,6 +28,7 @@
     const text = String(value);
     let m;
     if (tag === 'BaseBugleSessionService') return (m = /^Session status: (\w+)$/.exec(text)) && SESSION.has(m[1]) ? { event: 'session', status: m[1] } : null;
+    if (tag === 'BugleBackendService') return (m = /^\[RPC\] Received push update\. type: (\d{1,2}) /.exec(text)) ? { event: 'push', kind: Number(m[1]) } : null;
     if (tag === 'WebActivityService') return /^User is inactive/.test(text) ? { event: 'user_inactive' } : /^Notifying backend of activity/.test(text) ? { event: 'activity_notified' } : null;
     if (tag === 'WEB_ONLY_APP_UPDATE_SERVICE') return /^New version detected/.test(text) ? { event: 'new_version' } : null;
     if ((m = /^listenForIncomingMessages attempt (\d+)/.exec(text))) return { event: 'listen', attempt: Number(m[1]) };
