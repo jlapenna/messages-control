@@ -747,10 +747,12 @@ async function main() {
     }
     const health = async () => {
       const alive = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise((r) => setTimeout(() => r(false), 10000))]).catch(() => false);
-      const paired = alive ? (await pairingState(page).catch(() => null)) === 'paired' : false;
+      // null while the page is still deciding (a reload in progress): unknown, not unpaired.
+      const pairingSeen = alive ? await pairingState(page).catch(() => null) : null;
+      const paired = pairingSeen === 'paired';
       // page: how old the loaded list is; a stale one is not a working watcher.
       const pageAge = refresh ? { ...refresh.status(), client: clientMonitor.status(), found: { ...found } } : null;
-      return { ok: paired && await injected() && !pageAge?.stale, alive, paired, pairing: pairingStage !== null, pairingStage, page: pageAge, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
+      return { ok: paired && await injected() && !pageAge?.stale, alive, paired, unpaired: pairingSeen === 'unpaired', pairing: pairingStage !== null, pairingStage, page: pageAge, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
     };
     try {
       apiServer = await startApi({ settings, bind: apiConf.bind, port: apiConf.port, token: apiConf.token, hosts: apiConf.hosts ?? [], db, store, backend, health, deliver, refreshPage: () => refresh?.refreshNow() ?? null, messageEvents, policy: loadPolicy(), commit: sourceRevision(root), notify: sendNotification });

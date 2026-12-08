@@ -158,7 +158,7 @@
   async function load() {
     const [status, review, events, policies] = await Promise.all([api('/api/status'), api('/api/review'), api('/api/events?limit=60'), api('/api/policies')]);
     $('auth').hidden = true; $('autherr').textContent = '';
-    $('health').textContent = status.ok ? 'healthy' : (status.paired ? 'page not answering' : 'NOT PAIRED');
+    $('health').textContent = status.ok ? 'healthy' : (status.state === 'reauth_required' ? 'NOT PAIRED' : status.reason || 'page not answering');
     $('login').hidden = !status.canSignIn;
     $('health').className = `pill ${status.ok ? 'ok' : 'bad'}`;
     $('modepill').textContent = `${status.mode} · ${status.dryRun ? 'dry run' : 'live'} · spam → ${status.spamAction}`;

@@ -385,6 +385,13 @@
     return summary;
   }
 
+  // lastScan is also written while a scan is under way, so how a scan ended
+  // is kept apart: only one that ran to its end moves lastScanSuccess.
+  async function scanEnded(ok) {
+    const time = Date.now();
+    await chrome.storage.local.set({ scanOutcome: { ok, time }, ...(ok ? { lastScanSuccess: time } : {}) });
+  }
+
   // Returns a one-line summary of what the scan did. With includeSeen, the
   // top threads are treated as new (for testing on a backlog). checkPictures
   // opens every pending picture thread now; trashSpam moves existing threads
@@ -456,7 +463,11 @@
             : `loaded ${all.length} threads, but the list didn't finish loading; will try again`,
         });
         notes.push(`${all.length} existing threads marked as not new`);
-        if (!baselined) return publishEarly(`First run: ${all.length} existing threads marked as not new. Only new threads will be checked.`);
+        if (!baselined) {
+          const summary = await publishEarly(`First run: ${all.length} existing threads marked as not new. Only new threads will be checked.`);
+          await scanEnded(true);
+          return summary;
+        }
         ({ seen, baselined } = await loadSeen());
         threads = listThreads(); // scrolling may have re-rendered rows
       }
@@ -667,9 +678,12 @@
         rescan = true;
       }
       const summary = [`${threads.length} threads listed, ${fresh.length} new`, ...notes].join('; ');
-      return publish(`${summary}.`);
+      const published = await publish(`${summary}.`);
+      await scanEnded(true);
+      return published;
     } catch (err) {
       console.warn('[messages-control] scan failed', err);
+      await scanEnded(false).catch(() => {});
       return `Scan failed: ${err.message}`;
     } finally {
       forceOpen = false;

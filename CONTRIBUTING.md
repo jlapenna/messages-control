@@ -118,7 +118,8 @@ fixture when changing its downloader dependencies.
 - `src/db.js`: the SQLite events and verdicts tables. `src/notify.js`:
   Telegram, Slack and command notifications. `src/digest.js`: the digest text.
   `src/api.js` and `src/dashboard.html`: the local API, `/healthz`,
-  `/metrics` and the dashboard.
+  `/metrics` and the dashboard. `src/status.js`: the shared status contract
+  fields of `/api/status`.
 - `background.js`, `panel.*`, `options.*`, `settings.js`: the same code as a
   Chrome extension (load unpacked in a Chrome that is already paired).
   `settings.js` holds the defaults for both.
