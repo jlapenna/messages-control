@@ -167,6 +167,12 @@ test('a new build of the page is a reason to reload', () => {
   const m = createClientMonitor({ log: () => {} });
   m.record({ event: 'new_version' });
   assert.equal(m.reloadReason(), 'Google has a new version of the page');
+  // Another tab taking the tab lock disconnects the page without a takeover status.
+  m.record({ event: 'disconnect' });
+  m.record({ event: 'session', status: 'DISCONNECTED' });
+  assert.equal(m.reloadReason(), null, 'not while the page may have lost its session to another tab');
+  m.record({ event: 'session', status: 'INACTIVE_TIMEOUT' });
+  assert.match(m.reloadReason(), /after its timeout/, 'a session the phone ended still is');
 });
 
 test('session, activity and new-build lines are passed on; other lines from those services are not', () => {

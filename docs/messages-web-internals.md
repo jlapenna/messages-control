@@ -52,7 +52,9 @@ What the watcher does with it (`src/page-client.js`):
 - Reloads when the session ends for lack of activity or by timeout.
 - Does not reload a session another browser took: that would take it back
   from whoever is using it.
-- Reloads when the page logs a new build.
+- Reloads when the page logs a new build, unless the page has closed its
+  connection itself: a second tab taking the tab lock disconnects the page
+  without a takeover status.
 - Does not fake activity. Trusted input would tell the phone a person is at
   the computer, and the page marks an open conversation's messages read once
   it sees user activity ("Waiting for user activity to mark messages as

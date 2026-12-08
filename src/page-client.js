@@ -86,8 +86,12 @@ export function createClientMonitor({ downAfter = 3 * 60000, now = Date.now, log
     reloadReason() {
       if (state.taken) return null;
       if (state.ended) return `the phone ended the page's session ${ENDED[state.ended]}`;
+      // A page that closed its connection itself without saying why may have
+      // lost the session to another tab (the tab lock does not report a
+      // takeover): nothing short of the reasons above reloads it.
+      if (state.paused) return null;
       if (state.newVersion) return 'Google has a new version of the page';
-      if (state.paused || state.downSince == null || now() - state.downSince < downAfter) return null;
+      if (state.downSince == null || now() - state.downSince < downAfter) return null;
       return `the page's connection to Google has been down for ${Math.round((now() - state.downSince) / 60000)} min (last: ${state.last})`;
     },
     // One line on the connection, for the record of a text the page missed.
