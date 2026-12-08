@@ -204,6 +204,23 @@ container, and firewall the port to that proxy.
   `POST /api/digest {since}`, `POST /api/refresh` —
   all behind `Authorization: Bearer <api.token>`. The token is generated on
   the first run and written to the config; the dashboard asks for it once.
+- `/api/status` answers 200 whenever the process can answer and carries the
+  status contract shared by the owner's services beside its own fields:
+  `service` (`messages-control`), `commit` (the same value as `/healthz`),
+  `state`, `ok`, `reason`, `checked_at`, `dependencies` and `work`. `state` is
+  `reauth_required` when a responsive browser is not paired with the phone;
+  else `degraded` when a dependency is not ok, the last scheduled digest
+  failed or none has succeeded for two days; else `ok`. `ok` is exactly
+  `state == "ok"`, and `reason` is one sentence naming the first problem or
+  `null`. `dependencies` lists `browser`, `pairing`, `page` (the watcher
+  loaded on a list that is reloaded on time) and `model` (not ok while the
+  classifier endpoint is failing), each `{name, ok, reason}`. `work` lists
+  `scan` and, when `digest.time` is set, `digest`, each `{scope, outcome,
+  last_success, expected_interval_seconds}` with RFC 3339 UTC times. This `ok`
+  is stricter than `messages_control_healthy` and the `ok` in `/healthz`,
+  which do not count the model or the digest. Building the answer reads only
+  the local browser and the state the process holds; nothing is sent to
+  Google or the model.
 - Page freshness. Google pushes new texts to the open page over a
   connection the page keeps to Google, and that connection can fail with
   nothing in the conversation list to show it. The watcher reads the page's

@@ -6,6 +6,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { Counter, Gauge, Registry } from '@prometheus-io/client';
 import { eventDetails, heldForReview, undoTarget } from './event-details.js';
 import { digestText, parseSince } from './digest.js';
+import { statusContract } from './status.js';
 
 // The watcher's local HTTP API, on 127.0.0.1 only.
 //   GET  /healthz         deployment health and running commit, including while waiting for the phone
@@ -344,6 +345,18 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     const h = await health();
     return {
       ...h,
+      // The shared status contract (src/status.js). Its ok is stricter than
+      // the health check's: a failing model or digest also clears it.
+      // /healthz, the metrics and the request gate keep the health check's.
+      ...statusContract({
+        health: h,
+        commit,
+        modelFailing: !!backend.pausedUntil,
+        lastScan,
+        digestScheduled: Boolean(db.getMeta('digestSchedule')?.enabled),
+        lastDigest: db.getMeta('lastDigest'),
+        lastDigestSuccess: db.getMeta('lastDigestSuccess'),
+      }),
       canSignIn: !!login && !!h.pairing && !h.paired && h.alive,
       mode: settings.mode,
       dryRun: settings.dryRun,

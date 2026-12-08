@@ -22,9 +22,10 @@ const settings = { ...DEFAULTS, mode: 'full', dryRun: true, apiKey: 'k' };
 const delivered = [];
 let healthy = { ok: true, alive: true, paired: true };
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
+const backend = { stats: { calls: 3, failures: 1, ms: 1500 }, pausedUntil: 0 };
 const server = await startApi({
   settings, port: 0, token: 'secret-token', hosts: ['messages.example.test'], db, store,
-  backend: { stats: { calls: 3, failures: 1, ms: 1500 } },
+  backend,
   health: async () => healthy,
   deliver: async (msg) => (delivered.push(msg), { ok: true, row: { outcome: 'done' }, summary: 'scanned' }),
   policy: globalThis.MessagesPolicy,
@@ -237,6 +238,86 @@ test('status, events, review and policies', async () => {
   assert.equal(review[0].text, undefined);
   const policies = await (await fetch(`${base}/api/policies`, { headers: auth })).json();
   assert.ok(policies.rules.some((r) => r.name === 'spam-review'));
+});
+
+test('status carries the shared status contract beside its own fields', async (t) => {
+  const read = async () => {
+    const res = await fetch(`${base}/api/status`, { headers: auth });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, body.state === 'ok');
+    return body;
+  };
+  const meta = ['digestSchedule', 'lastDigest', 'lastDigestSuccess'];
+  t.after(() => {
+    healthy = { ok: true, alive: true, paired: true };
+    backend.pausedUntil = 0;
+    for (const key of meta) db.setMeta(key, null);
+  });
+  const UTC = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+
+  let body = await read();
+  for (const key of ['service', 'commit', 'ok', 'state', 'reason', 'checked_at', 'dependencies', 'work']) assert.ok(key in body, `${key} is present`);
+  assert.equal(body.service, 'messages-control');
+  assert.equal(body.commit, COMMIT, 'the commit /healthz reports');
+  assert.equal(body.state, 'ok');
+  assert.equal(body.reason, null);
+  assert.match(body.checked_at, UTC);
+  assert.deepEqual(body.dependencies, ['browser', 'pairing', 'page', 'model'].map((name) => ({ name, ok: true, reason: null })));
+  assert.deepEqual(body.work, [{ scope: 'scan', outcome: 'success', last_success: '2023-11-14T22:13:20Z', expected_interval_seconds: null }]);
+  // The fields clients already read are still there.
+  for (const key of ['alive', 'paired', 'canSignIn', 'mode', 'dryRun', 'lastScan', 'lastDigest', 'last24h', 'llm', 'startedAt']) assert.ok(key in body, `${key} is kept`);
+
+  // A lost pairing is the upstream sign-in: 200, and the state says so.
+  healthy = { ok: false, alive: true, paired: false, pairing: true, pairingStage: 'waiting' };
+  body = await read();
+  assert.equal(body.state, 'reauth_required');
+  assert.match(body.reason, /not paired/);
+  assert.deepEqual(body.dependencies.filter((d) => !d.ok).map((d) => d.name), ['pairing']);
+
+  // A browser that does not answer cannot say the pairing is lost.
+  healthy = { ok: false, alive: false, paired: false };
+  body = await read();
+  assert.equal(body.state, 'degraded');
+  assert.equal(body.reason, 'The browser is not answering');
+
+  // Paired, but the list is stale or the watcher is not loaded.
+  healthy = { ok: false, alive: true, paired: true, page: { stale: true } };
+  body = await read();
+  assert.equal(body.state, 'degraded');
+  assert.deepEqual(body.dependencies.filter((d) => !d.ok), [{ name: 'page', ok: false, reason: 'The Messages page has not been reloaded on time' }]);
+  healthy = { ok: false, alive: true, paired: true, page: { stale: false } };
+  assert.match((await read()).reason, /watcher is not loaded/);
+
+  // A failing model degrades the service while the health check stays ok.
+  healthy = { ok: true, alive: true, paired: true };
+  backend.pausedUntil = Date.now() + 60000;
+  body = await read();
+  assert.equal(body.state, 'degraded');
+  assert.equal(body.reason, 'The classifier model endpoint is failing');
+  assert.equal((await fetch(`${base}/healthz`)).status, 200);
+  backend.pausedUntil = 0;
+
+  // The digest is a work scope only while it is scheduled.
+  for (const key of meta) db.setMeta(key, null);
+  db.setMeta('digestSchedule', { enabled: true, since: 1, time: '08:00' });
+  body = await read();
+  assert.equal(body.state, 'ok', 'a digest that has not run yet is not a failure');
+  assert.deepEqual(body.work[1], { scope: 'digest', outcome: null, last_success: null, expected_interval_seconds: 86400 });
+  db.setMeta('lastDigest', { time: Date.now(), ok: false, delivered: 0, total: 1 });
+  body = await read();
+  assert.equal(body.state, 'degraded');
+  assert.equal(body.reason, 'The last daily digest failed');
+  assert.equal(body.work[1].outcome, 'failed');
+  db.setMeta('lastDigest', { time: Date.now() - 3 * 86400000, ok: true, delivered: 1, total: 1 });
+  db.setMeta('lastDigestSuccess', Date.now() - 3 * 86400000);
+  body = await read();
+  assert.equal(body.state, 'degraded');
+  assert.match(body.reason, /^The daily digest has not succeeded since \d{4}-/);
+  db.setMeta('lastDigestSuccess', Date.now() - 3600000);
+  body = await read();
+  assert.equal(body.state, 'ok');
+  assert.match(body.work[1].last_success, UTC);
 });
 
 test('a thread acted on from the review queue leaves it until a newer verdict holds it again', async () => {
