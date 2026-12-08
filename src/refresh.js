@@ -83,12 +83,16 @@ export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000,
     tick,
     loaded,
     refreshNow,
-    // overdue: how long past its reload the page is, 0 while it is fresh.
+    // overdue: how long past its reload the page is (the period's, or one a
+    // reason asked for), 0 while it is fresh.
     // stale: past due by twice what the forced reload allows, so reloads are
     // failing and the list cannot be trusted.
     status() {
       const age = now() - state.loadedAt;
-      const overdue = Math.max(0, age - every);
+      // The same deadline tick() works to: the period, or sooner when a
+      // reason asked for a reload (cleared when the reason goes or the page
+      // loads).
+      const overdue = Math.max(0, now() - Math.min(state.loadedAt + every, wantedSince ?? Infinity));
       return { loadedAt: state.loadedAt, ageSeconds: Math.floor(age / 1000), overdueSeconds: Math.floor(overdue / 1000), stale: overdue > 2 * forceAfter, reloads: state.reloads, forced: state.forced, triggered: state.triggered, failures: state.failures };
     },
     stop: () => clearInterval(timer),

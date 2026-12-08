@@ -171,3 +171,26 @@ test('a reason waits for a busy page, then forces the reload', async () => {
   assert.equal(t.reloads, 1);
   assert.deepEqual([refresh.status().forced, refresh.status().triggered], [1, 1]);
 });
+
+test('a reload wanted for a reason that keeps failing ends in a stale page, until the reason goes', async () => {
+  let why = 'down';
+  const { t, refresh } = setup({ every: 180 * MIN, reason: () => why });
+  t.fail = true;
+  t.now = 10 * MIN;
+  await refresh.tick();
+  assert.deepEqual([refresh.status().failures, refresh.status().stale], [1, false]);
+  t.now = 31 * MIN;
+  await refresh.tick();
+  assert.deepEqual([refresh.status().overdueSeconds, refresh.status().stale], [21 * 60, true], 'long before the period is up');
+  why = null;
+  await refresh.tick();
+  assert.deepEqual([refresh.status().overdueSeconds, refresh.status().stale], [0, false], 'the connection came back by itself');
+  why = 'down';
+  t.now = 40 * MIN;
+  await refresh.tick();
+  t.fail = false;
+  t.now = 62 * MIN;
+  assert.equal(refresh.status().stale, true);
+  await refresh.tick();
+  assert.deepEqual([refresh.status().stale, refresh.status().triggered], [false, 1], 'a reload that works clears it');
+});
