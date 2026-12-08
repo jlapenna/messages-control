@@ -162,3 +162,16 @@ test('pictures are fetched only from Google picture hosts', async () => {
   assert.equal(await backend.toDataUrl('https://lh3.googleusercontent.com/x'), 'data:image/jpeg;base64,AA==');
   assert.equal(await backend.toDataUrl('data:image/png;base64,BB=='), 'data:image/png;base64,BB==');
 });
+
+test('a message whose write fails is not acknowledged to the page', async () => {
+  const recorded = [];
+  let fail = true;
+  const backend = new Backend({ settings: { ...DEFAULTS }, store: null, onMessage: (event) => {
+    if (fail) throw new Error('database is locked');
+    recorded.push(event);
+  } });
+  assert.deepEqual(await backend.handle({ type: 'message', event: { threadId: 't1' } }), { ok: false, error: 'database is locked' });
+  fail = false;
+  assert.deepEqual(await backend.handle({ type: 'message', event: { threadId: 't1' } }), { ok: true });
+  assert.deepEqual(recorded, [{ threadId: 't1' }]);
+});

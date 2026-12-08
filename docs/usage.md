@@ -209,9 +209,10 @@ container, and firewall the port to that proxy.
   `ageSeconds`. `POST /api/refresh` reloads now (after the page goes idle)
   and answers `{ok, page}` once what the reloaded list shows is recorded, so
   `/api/messages` is current when it returns; use it before trusting "nothing
-  new". It can take a minute or two, and answers 409 if the page stays busy
-  for a minute, the reload fails or the list is not recorded within 90
-  seconds. A pairing recovery is never interrupted by a reload. A `stale` page (reloads failing for more than a
+  new". It takes a few seconds (over a minute on an empty inbox), and
+  answers 409 if the page stays busy for a minute, the reload fails or the
+  list is not recorded within 150 seconds, a failed database write
+  included. A pairing recovery is never interrupted by a reload. A `stale` page (reloads failing for more than a
   period past the forced reload) makes the watcher unhealthy.
 - `/api/messages`, `/api/messages/stream`, `/api/threads`,
   `/api/threads/:id/messages`, `POST /api/send` — message events, queries

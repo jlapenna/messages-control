@@ -537,11 +537,14 @@ async function main() {
     },
     onMessage: (event) => {
       if (!(settings.messageRetentionDays > 0) || !event.threadId) return;
+      let row;
       try {
-        messageEvents.emit('message', db.recordMessage(event));
+        row = db.recordMessage(event);
       } catch (err) {
         console.warn('message not recorded:', err.message);
+        throw err;
       }
+      messageEvents.emit('message', row);
     },
     onFailing: (message) => console.error(message),
     onRecovered: () => console.log('LLM endpoint answering again'),
@@ -633,7 +636,8 @@ async function main() {
   const deliver = (msg) => page.evaluate((m) => globalThis.__mcDeliver(m), msg);
   const injected = () => page.evaluate(() => !!globalThis.__mcInjected).catch(() => false);
   async function inject() {
-    await page.waitForSelector(LIST, { timeout: 60000 });
+    // Attached, not visible: an empty list has no height.
+    await page.waitForSelector(LIST, { state: 'attached', timeout: 60000 });
     // The list element comes before its rows; an empty inbox never gets any.
     // ("Start chat" links to /conversations/new and is there from the start.)
     await page
@@ -818,10 +822,11 @@ async function main() {
     reload: () => page.reload({ waitUntil: 'domcontentloaded' }),
     // The reloaded list is in the message log once the watcher is back on
     // the page, has looked at the list, and the list has stopped changing
-    // (Messages shows its cached rows first, then what the phone sent).
+    // (Messages shows its cached rows first, then what the phone sent). An
+    // empty inbox takes inject()'s whole wait for a first row.
     settle: () =>
       page
-        .waitForFunction(() => globalThis.__mcInjected && globalThis.MessagesControlChecks > 0 && !globalThis.MessagesControlRecording && Date.now() - (globalThis.MessagesControlListChanged ?? 0) > 2000, null, { timeout: 90000, polling: 250 })
+        .waitForFunction(() => globalThis.__mcInjected && globalThis.MessagesControlChecks > 0 && !globalThis.MessagesControlRecording && Date.now() - (globalThis.MessagesControlListChanged ?? 0) > 2000, null, { timeout: 150000, polling: 250 })
         .then(() => true, () => false),
   });
   page.on('load', refresh.loaded);

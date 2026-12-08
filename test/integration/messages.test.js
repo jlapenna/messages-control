@@ -271,6 +271,13 @@ test('a text whose push never reached the page is in the log as soon as a refres
   await until(async () => ((await texts()).includes('Still there after the reload?') ? true : null), 20000, 'a pushed message after the reload');
 });
 
+test('a refresh of an empty inbox still answers', async () => {
+  mock.reset([]);
+  const res = await post('/api/refresh', {});
+  assert.equal(res.status, 200, `a loaded empty list counts as looked at: ${await res.clone().text()}`);
+  assert.deepEqual(await (await api('/api/threads')).json(), []);
+});
+
 test('a stalled sign-in reports its build and failed functional health without requesting approval', async () => {
   await stopWatcher();
   const commit = 'a'.repeat(40);

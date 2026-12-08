@@ -89,7 +89,9 @@ export class Backend {
           await this.appendLog(msg.entry);
           return { ok: true };
         case 'message':
-          this.onMessage(msg.event ?? {});
+          // A failed write throws, so the page does not take the message
+          // for recorded (message-events.js reports it again).
+          await this.onMessage(msg.event ?? {});
           return { ok: true };
         case 'clearLog':
           await this.withLog(() => {
