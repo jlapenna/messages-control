@@ -16,7 +16,7 @@ import { sendRequest, startApi } from './api.js';
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Backend } from './backend.js';
-import { launchBrowser } from './browser.js';
+import { launchBrowser, readDebugPort } from './browser.js';
 import { sourceRevision, versionText } from './version.js';
 import { createClientMonitor } from './page-client.js';
 import { startPageRefresh } from './refresh.js';
@@ -481,10 +481,13 @@ async function main() {
     process.exit(EXIT_ERROR);
   }
 
+  const debugPort = readDebugPort(path.join(stateDir, 'debug-port'));
+  if (debugPort) console.warn(`DEBUG: the browser's DevTools protocol is open on 127.0.0.1:${debugPort}; anything on this host can control the signed-in session. Remove ${path.join(stateDir, 'debug-port')} and restart to close it.`);
   const { context, page } = await launchBrowser({
     profileDir: path.join(stateDir, 'profile'),
     headed: flags.headed,
     remoteDisplay: command === 'run' && Boolean(settings.api?.pairingOrigin),
+    debugPort,
   });
   let apiServer = null;
   let digestScheduler = null;

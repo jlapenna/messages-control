@@ -264,6 +264,13 @@ container, and firewall the port to that proxy.
   stays busy for a minute, the reload fails or the list is not recorded
   within 150 seconds, a failed database write included. A `stale` page
   (reloads failing for 20 minutes past due) makes the watcher unhealthy.
+- Debugging the page. A file `debug-port` in the state folder holding a port
+  number (1024 to 65535) makes the watcher start its browser with Chromium's
+  DevTools protocol on that port, on the loopback address only, and log a
+  warning at start. A debugger on the same host can then inspect the live
+  page next to the watcher. Anything that reaches the port controls the
+  signed-in Google session, so create the file only for a debugging session,
+  then remove it and restart the watcher. Without the file nothing is opened.
 - `/api/messages`, `/api/messages/stream`, `/api/threads`,
   `/api/threads/:id/messages`, `POST /api/send` — message events, queries
   and sending, below.

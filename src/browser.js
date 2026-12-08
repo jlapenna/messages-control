@@ -1,8 +1,13 @@
+import fs from 'node:fs';
 import { chromium } from 'playwright';
 
 // A persistent Chromium profile: the Messages pairing lives in it. Full
 // Chromium (not the headless shell), so the page sees an ordinary browser.
-export async function launchBrowser({ profileDir, headed, remoteDisplay = false }) {
+//
+// debugPort opens Chromium's DevTools protocol on that loopback port, for a
+// debugger on the same host. Whoever reaches it controls the signed-in
+// browser, so it is off unless asked for.
+export async function launchBrowser({ profileDir, headed, remoteDisplay = false, debugPort = null }) {
   const opts = {
     channel: 'chromium',
     headless: !headed,
@@ -10,6 +15,7 @@ export async function launchBrowser({ profileDir, headed, remoteDisplay = false 
     args: ['--disable-blink-features=AutomationControlled'],
     ignoreDefaultArgs: ['--enable-automation'],
   };
+  if (debugPort) opts.args.push(`--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1');
   if (headed && remoteDisplay) {
     // Follow the viewer as it resizes. Chromium's tab strip enforces a minimum
     // width wider than a phone. Start a single blank app window for the CLI
@@ -31,4 +37,17 @@ export async function launchBrowser({ profileDir, headed, remoteDisplay = false 
 
 async function firstPage(context) {
   return context.pages()[0] ?? (await context.newPage());
+}
+
+// The port in a debug-port file (an unprivileged port number and nothing
+// else), or null: no file, or anything else in it, opens nothing.
+export function readDebugPort(file, read = (f) => fs.readFileSync(f, 'utf8')) {
+  let text;
+  try {
+    text = read(file).trim();
+  } catch {
+    return null;
+  }
+  const port = /^\d{4,5}$/.test(text) ? Number(text) : 0;
+  return port >= 1024 && port <= 65535 ? port : null;
 }
