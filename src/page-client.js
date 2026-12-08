@@ -65,7 +65,7 @@ export function createClientMonitor({ downAfter = 3 * 60000, now = Date.now, log
     describe() {
       if (!state.tapped) return 'connection log not read';
       const ago = (t) => (t == null ? 'never' : `${Math.round((now() - t) / 60000)} min before`);
-      return `connection ${state.downSince == null ? 'up' : `down ${Math.round((now() - state.downSince) / 60000)} min`}, last event ${state.last ?? 'none'} ${ago(state.lastAt)}, last message from Google ${ago(state.receivedAt)}, events ${JSON.stringify(counts)}`;
+      return `connection ${state.last == null ? 'unknown' : state.downSince == null ? 'up' : `down ${Math.round((now() - state.downSince) / 60000)} min`}, last event ${state.last ?? 'none'} ${ago(state.lastAt)}, last message from Google ${ago(state.receivedAt)}, events ${JSON.stringify(counts)}`;
     },
     status() {
       const down = state.downSince == null ? 0 : Math.max(0, now() - state.downSince);

@@ -227,8 +227,8 @@ container, and firewall the port to that proxy.
   Google's push never reached the page) and `start` (already there when the
   watcher started). Each `reload` one is logged as "Text found only by
   reloading", with the page's age and what its connection looked like
-  before the reload; a text that arrives during the few seconds of a reload
-  counts too. `tapped: false` means Google changed the page and
+  before the reload; a text that arrives during a reload, or before the
+  reloaded list has shown nothing new for 10 seconds, counts too. `tapped: false` means Google changed the page and
   the log was not found: only the backstop reloads then. A text can still be
   missing while the connection looks up, so `POST /api/refresh` reloads now
   (after the page goes idle) and answers `{ok, page}` once what the reloaded

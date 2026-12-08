@@ -680,6 +680,11 @@ async function main() {
   // recorded text was found.
   let beforeLoad = null;
   const found = { push: 0, reload: 0, start: 0 };
+  let left = false;
+  const leaving = () => {
+    beforeLoad = { ageSeconds: refresh.status().ageSeconds, client: clientMonitor.describe() };
+    left = true;
+  };
   function onStage(stage) {
     if (stage === pairingStage) return;
     pairingStage = stage;
@@ -836,7 +841,12 @@ async function main() {
     isHeld: () => exiting || mending,
     // Recording: message-events.js is writing down what the list shows.
     isBusy: () => page.evaluate(() => !!(globalThis.MessagesControlScanning || globalThis.MessagesControlReading || globalThis.MessagesControlRecording)).catch(() => true),
-    reload: () => page.reload({ waitUntil: 'domcontentloaded' }),
+    // The clock starts over as soon as the new document is there, before
+    // its load event: note the page being left first.
+    reload: () => {
+      leaving();
+      return page.reload({ waitUntil: 'domcontentloaded' });
+    },
     // The reloaded list is in the message log once the watcher is back on
     // the page, has looked at the list, and the list has stopped changing
     // (Messages shows its cached rows first, then what the phone sent). An
@@ -847,7 +857,9 @@ async function main() {
         .then(() => true, () => false),
   });
   page.on('load', () => {
-    beforeLoad = { ageSeconds: refresh.status().ageSeconds, client: clientMonitor.describe() };
+    // A load nobody here asked for (pairing recovery, a navigation).
+    if (!left) leaving();
+    left = false;
     refresh.loaded();
     clientMonitor.reset();
   });

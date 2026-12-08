@@ -18,9 +18,20 @@
   // What the first look at a freshly loaded list finds, the page did not get
   // by push: it was already there when the page loaded. The runner keeps
   // count, because a text found this way after a reload is one Google's
-  // push never delivered to the page before it. (An empty list is not a
-  // first look: rows can still be filling in.)
+  // push never delivered to the page before it. The first look lasts until
+  // the list has been read and no new preview has shown for QUIET: Messages
+  // shows its cached rows first, then what the phone sent, and an empty list
+  // can still be filling in.
+  const QUIET = 10000;
   let firstLook = true;
+  let looked = false;
+  let quiet = null;
+  const settle = () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(() => {
+      if (looked) firstLook = false;
+    }, QUIET);
+  };
   let again = false;
 
   // The list previews a conversation's banner, not a message, while it has
@@ -99,7 +110,12 @@
         if (unrecorded) globalThis.MessagesControlChecks = 0;
         else {
           checked();
-          firstLook = false;
+          // Not on every change of the list: the page touches it all the
+          // time. Only a look that found something extends the first look.
+          if (firstLook && (!looked || fresh.length)) {
+            looked = true;
+            settle();
+          }
         }
       } while (again);
     })().finally(() => {

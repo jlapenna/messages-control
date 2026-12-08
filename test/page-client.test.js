@@ -122,6 +122,7 @@ test('the connection is described in one line, and a page load starts its counts
   const m = createClientMonitor({ now: () => now, log: () => {} });
   assert.equal(m.describe(), 'connection log not read');
   m.record({ event: 'tapped' });
+  assert.match(m.describe(), /^connection unknown, last event none never/);
   m.record({ event: 'bound', time: 0 });
   m.record({ event: 'received', time: 5 * MIN });
   now = 65 * MIN;
