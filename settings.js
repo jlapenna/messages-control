@@ -47,8 +47,10 @@ export const DEFAULTS = {
   unsubscribeMarketing: false,
   unsubscribeText: 'STOP',
   // Standalone only: reload the page once it is this old (between scans), so
-  // texts whose push never arrived and a pairing revoked from the phone show up.
-  reloadMinutes: 20,
+  // texts whose push never arrived and a pairing revoked from the phone show
+  // up. A backstop: the page is reloaded much sooner when its own client
+  // reports its connection to Google down (client-log.js).
+  reloadMinutes: 180,
   // Standalone only: the watcher's local API and dashboard (healthz and
   // metrics for monitoring). port 0 turns it off; the token is generated on
   // the first run and written to the config.

@@ -100,6 +100,9 @@ fixture when changing its downloader dependencies.
 - `content.js`: new-thread detection and the classify → act flow. Uses
   `chrome.runtime.sendMessage` and `chrome.storage.local`.
 - `policy.js`: the classification rules; plain script shared by the page and Node.
+- `client-log.js`: standalone only. Passes the Messages page's own
+  connection log to the runner; `src/page-client.js` turns it into a
+  connection state and a reason to reload.
 - `message-events.js`: standalone only. Reports new messages in the list as
   events and answers the API's thread queries and sends.
 - `src/page-shim.js`: the slice of `chrome.*` those two use, backed by Node;
@@ -108,7 +111,8 @@ fixture when changing its downloader dependencies.
   extension and standalone runner. `src/backend.js`: the standalone log,
   classifier failure tracking and additional verdict fields. `src/store.js`:
   `chrome.storage.local` on a JSON file. `src/pair.js`: pairing.
-  `src/refresh.js`: the periodic page reload and its freshness report.
+  `src/refresh.js`: the page reload (backstop timer, connection trigger, on
+  request) and its freshness report.
   `src/browser.js`: the persistent Chromium profile. `src/config.js`: modes
   and the config file.
 - `src/db.js`: the SQLite events and verdicts tables. `src/notify.js`:

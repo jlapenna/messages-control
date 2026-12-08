@@ -1,7 +1,10 @@
 // Keeps the Messages page fresh. Google pushes new texts to an open page,
 // but the push can stop without any sign on the page, and a pairing revoked
 // elsewhere does not move it either: only a load shows what the phone has.
-// So the page is reloaded once it is older than `every`.
+// So the page is reloaded once it is older than `every`, and sooner when the
+// caller has a reason (`reason()`: the page's own client reporting its
+// connection down), though not within `reasonGap` of the last load, so a
+// connection that stays down does not reload the page in a loop.
 //
 // A reload waits while the page is busy (a scan, an API read or a send), and
 // looks again `retry` later rather than at the next period: the scan backstop
@@ -10,24 +13,27 @@
 // A page still busy `forceAfter` past due is taken for stuck and reloaded
 // anyway, unless it is held: a pairing recovery drives the page itself for
 // as long as the phone takes, and loads it when it is done.
-export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000, isBusy, isHeld = () => false, reload, settle = async () => true, now = Date.now, log = console.warn, setTimer = setInterval }) {
-  const state = { loadedAt: now(), reloads: 0, forced: 0, failures: 0 };
+export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000, isBusy, isHeld = () => false, reason = () => null, reasonGap = 10 * 60000, reload, settle = async () => true, now = Date.now, log = console.warn, setTimer = setInterval }) {
+  const state = { loadedAt: now(), reloads: 0, forced: 0, triggered: 0, failures: 0 };
   let running = null;
 
   // Any load counts: a pairing recovery or a navigation by Messages itself
   // also fetched the list again.
+  let wantedSince = null;
   const loaded = () => {
     state.loadedAt = now();
+    wantedSince = null;
   };
 
   // wait: also see the reloaded list recorded before answering.
-  async function run({ force = false, wait = false } = {}) {
+  async function run({ force = false, wait = false, triggered = false } = {}) {
     if (running) return wait ? running.then((ok) => ok && settle()) : running;
     running = (async () => {
       try {
         await reload();
         state.reloads++;
         if (force) state.forced++;
+        if (triggered) state.triggered++;
         loaded();
         return wait ? await settle() : true;
       } catch (err) {
@@ -42,14 +48,19 @@ export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000,
   }
 
   async function tick() {
-    if (running || now() - state.loadedAt < every || isHeld()) return;
-    const due = state.loadedAt + every;
+    if (running || isHeld()) return;
+    const age = now() - state.loadedAt;
+    const why = age >= reasonGap ? reason() : null;
+    wantedSince = why ? (wantedSince ?? now()) : null;
+    if (age < every && !why) return;
+    const due = Math.min(state.loadedAt + every, wantedSince ?? Infinity);
     if (await isBusy()) {
       if (now() - due < forceAfter) return;
       log(`The page has been busy for ${Math.round((now() - due) / 60000)} min past its reload; reloading anyway.`);
-      return run({ force: true });
+      return run({ force: true, triggered: !!why });
     }
-    return run();
+    if (why) log(`Reloading the page: ${why}.`);
+    return run({ triggered: !!why });
   }
 
   // Reload as soon as the page is idle, for a caller that needs the current
@@ -73,12 +84,12 @@ export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000,
     loaded,
     refreshNow,
     // overdue: how long past its reload the page is, 0 while it is fresh.
-    // stale: past due by more than the forced reload allows, so reloads are
+    // stale: past due by twice what the forced reload allows, so reloads are
     // failing and the list cannot be trusted.
     status() {
       const age = now() - state.loadedAt;
       const overdue = Math.max(0, age - every);
-      return { loadedAt: state.loadedAt, ageSeconds: Math.floor(age / 1000), overdueSeconds: Math.floor(overdue / 1000), stale: overdue > forceAfter + every, reloads: state.reloads, forced: state.forced, failures: state.failures };
+      return { loadedAt: state.loadedAt, ageSeconds: Math.floor(age / 1000), overdueSeconds: Math.floor(overdue / 1000), stale: overdue > 2 * forceAfter, reloads: state.reloads, forced: state.forced, triggered: state.triggered, failures: state.failures };
     },
     stop: () => clearInterval(timer),
   };

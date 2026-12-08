@@ -293,8 +293,24 @@
     });
   // Texts arriving on the phone (server.arrive): Google pushes them into the
   // list without a reload. Only the list re-renders, like the real page.
+  // Google's bundle: a namespace of renamed classes, one of them the logger
+  // that stamps and keeps the client's lines (client-log.js listens to it).
+  class Lg {
+    constructor() { this.o = []; }
+    log(a, b, c) { const d = `${new Date().toISOString()} ${a} ${b} ${c}`; a !== 'T' && this.o.push(d); }
+  }
+  window.default_mw = { Qx: class {}, my: Lg };
+  const clientLogger = new Lg();
+  clientLogger.log('I', 'TachyonClient', 'listenForIncomingMessages attempt 1');
+  clientLogger.log('I', 'TachyonClient', 'ReceiveMessages request id: r1, instanceId: 0');
+  let logged = 0;
   setInterval(async () => {
-    const { version } = await (await fetch('/__version')).json();
+    const { version, clientLog = [] } = await (await fetch('/__version')).json();
+    // The real page logs something every few seconds; most of it is not
+    // about the connection.
+    clientLogger.log('T', 'PubSub', '[Mock] tick');
+    if (logged > clientLog.length) logged = 0;
+    for (; logged < clientLog.length; logged++) clientLogger.log('I', 'TachyonClient', clientLog[logged]);
     if (version === state.version) return;
     state = await (await fetch('/__state')).json();
     renderList();

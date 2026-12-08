@@ -18,13 +18,15 @@ import { EventEmitter } from 'node:events';
 import { Backend } from './backend.js';
 import { launchBrowser } from './browser.js';
 import { sourceRevision, versionText } from './version.js';
+import { createClientMonitor } from './page-client.js';
 import { startPageRefresh } from './refresh.js';
 import { LIST, MESSAGES_URL, pair, pairingState, resumePairing, waitForPairing, waitForState } from './pair.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The extension's page-side code, unchanged, behind a chrome.* shim, plus the
-// standalone-only message events and thread queries.
-const PAGE_SCRIPTS = ['src/page-shim.js', 'messages-dom.js', 'policy.js', 'content.js', 'message-events.js'].map((f) =>
+// standalone-only message events and thread queries, and the tap on the
+// page's own client log.
+const PAGE_SCRIPTS = ['src/page-shim.js', 'messages-dom.js', 'policy.js', 'content.js', 'message-events.js', 'client-log.js'].map((f) =>
   fs.readFileSync(path.join(root, f), 'utf8'),
 );
 
@@ -546,6 +548,7 @@ async function main() {
       }
       messageEvents.emit('message', row);
     },
+    onClientLog: (entry) => clientMonitor.record(entry),
     onFailing: (message) => console.error(message),
     onRecovered: () => console.log('LLM endpoint answering again'),
   });
@@ -666,6 +669,7 @@ async function main() {
   }
   let pairingStage = null;
   let refresh = null;
+  const clientMonitor = createClientMonitor();
   function onStage(stage) {
     if (stage === pairingStage) return;
     pairingStage = stage;
@@ -730,7 +734,7 @@ async function main() {
       const alive = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise((r) => setTimeout(() => r(false), 10000))]).catch(() => false);
       const paired = alive ? (await pairingState(page).catch(() => null)) === 'paired' : false;
       // page: how old the loaded list is; a stale one is not a working watcher.
-      const pageAge = refresh?.status() ?? null;
+      const pageAge = refresh ? { ...refresh.status(), client: clientMonitor.status() } : null;
       return { ok: paired && await injected() && !pageAge?.stale, alive, paired, pairing: pairingStage !== null, pairingStage, page: pageAge, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
     };
     try {
@@ -815,7 +819,10 @@ async function main() {
   // than reloadMinutes, waiting for scans and API reads; content.js is
   // re-injected on load.
   refresh = startPageRefresh({
-    every: Math.max(1, Number(settings.reloadMinutes) || 20) * 60000,
+    every: Math.max(1, Number(settings.reloadMinutes) || 180) * 60000,
+    // The page's own account of its connection (client-log.js): reload
+    // when it stays down, rather than waiting out the timer.
+    reason: () => clientMonitor.reloadReason(),
     isHeld: () => exiting || mending,
     // Recording: message-events.js is writing down what the list shows.
     isBusy: () => page.evaluate(() => !!(globalThis.MessagesControlScanning || globalThis.MessagesControlReading || globalThis.MessagesControlRecording)).catch(() => true),
@@ -829,7 +836,10 @@ async function main() {
         .waitForFunction(() => globalThis.__mcInjected && globalThis.MessagesControlChecks > 0 && !globalThis.MessagesControlRecording && Date.now() - (globalThis.MessagesControlListChanged ?? 0) > 2000, null, { timeout: 150000, polling: 250 })
         .then(() => true, () => false),
   });
-  page.on('load', refresh.loaded);
+  page.on('load', () => {
+    refresh.loaded();
+    clientMonitor.reset();
+  });
   page.on('crash', () => fatal('The browser page crashed.', EXIT_ERROR));
   context.on('close', () => fatal('The browser closed.', EXIT_ERROR));
   setInterval(mend, 30000);

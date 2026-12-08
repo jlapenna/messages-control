@@ -24,6 +24,8 @@ export function verdictFor(text) {
 export async function startMock({ threads = [], port = 0 } = {}) {
   let state = { threads: structuredClone(threads), blocked: [], archived: [], version: 0 };
   const actions = [];
+  // Lines for the page's own client log, as Google's page writes them.
+  const clientLog = [];
   const llm = [];
   const json = (res, status, body) => {
     const data = JSON.stringify(body);
@@ -85,7 +87,7 @@ export async function startMock({ threads = [], port = 0 } = {}) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/__state') return json(res, 200, state);
-    if (url.pathname === '/__version') return json(res, 200, { version: state.version });
+    if (url.pathname === '/__version') return json(res, 200, { version: state.version, clientLog });
     if (url.pathname === '/__actions') {
       if (req.method === 'POST') {
         const a = await body(req);
@@ -120,6 +122,7 @@ export async function startMock({ threads = [], port = 0 } = {}) {
     llm: () => llm.slice(),
     state: () => state,
     arrive,
+    clientLogs: (line) => clientLog.push(line),
     reset(next = threads) {
       state = { threads: structuredClone(next), blocked: [], archived: [], version: 0 };
       actions.length = 0;

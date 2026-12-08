@@ -40,6 +40,7 @@
     "content.js",
     "messages-dom.js",
     "message-events.js",
+    "client-log.js",
     "policy.js",
     "settings.js",
     "README.md",
