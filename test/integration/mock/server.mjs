@@ -70,7 +70,9 @@ export async function startMock({ threads = [], port = 0 } = {}) {
   }
   // A text arriving (or sent from the phone): the thread moves to the top
   // with the new preview, as the phone pushes it to the page.
-  function arrive(id, text, { outgoing = false } = {}) {
+  // pushed: false is a text whose push never reaches the open page (it has
+  // happened on the real one): only a load of the page shows it.
+  function arrive(id, text, { outgoing = false, pushed = true } = {}) {
     const i = state.threads.findIndex((x) => x.id === id);
     if (i < 0) throw new Error(`no mock thread ${id}`);
     const [t] = state.threads.splice(i, 1);
@@ -78,7 +80,7 @@ export async function startMock({ threads = [], port = 0 } = {}) {
     t.snippet = outgoing ? `You: ${text}` : text;
     t.timestamp = 'Now';
     state.threads.unshift(t);
-    state.version++;
+    if (pushed) state.version++;
   }
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');

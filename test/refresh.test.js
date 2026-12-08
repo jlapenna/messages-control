@@ -107,3 +107,33 @@ test('refreshNow waits for an idle page and gives up when it stays busy', async 
   assert.equal(await refresh.refreshNow({ wait: 1000, sleep: async (ms) => { t.now += ms; } }), false);
   assert.equal(t.reloads, 1);
 });
+
+test('a held page is never reloaded, however overdue', async () => {
+  let held = true;
+  const { t, refresh } = setup({ isHeld: () => held });
+  t.busy = true;
+  t.now = 3 * 60 * MIN;
+  await refresh.tick();
+  assert.equal(t.reloads, 0, 'a pairing recovery keeps the page');
+  assert.equal(await refresh.refreshNow({ wait: 1000, sleep: async (ms) => { t.now += ms; } }), false);
+  held = false;
+  await refresh.tick();
+  assert.equal(t.reloads, 1);
+});
+
+test('refreshNow answers only once the reloaded list is recorded', async () => {
+  const order = [];
+  let recorded = true;
+  const { t, refresh } = setup({
+    reload: async () => order.push('reload'),
+    settle: async () => (order.push('settle'), recorded),
+  });
+  assert.equal(await refresh.refreshNow(), true);
+  assert.deepEqual(order, ['reload', 'settle']);
+  recorded = false;
+  assert.equal(await refresh.refreshNow(), false, 'a list not recorded in time is not a success');
+  t.now = 60 * MIN;
+  order.length = 0;
+  await refresh.tick();
+  assert.deepEqual(order, ['reload'], 'the periodic reload does not wait for it');
+});

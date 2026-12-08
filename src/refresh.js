@@ -8,27 +8,28 @@
 // in content.js runs on a period that divides this one, so a check made once
 // per period met a running scan every time and the page was never reloaded.
 // A page still busy `forceAfter` past due is taken for stuck and reloaded
-// anyway.
-export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000, isBusy, reload, now = Date.now, log = console.warn, setTimer = setInterval }) {
-  const state = { loadedAt: now(), reloads: 0, forced: 0, failures: 0, waitingSince: null };
+// anyway, unless it is held: a pairing recovery drives the page itself for
+// as long as the phone takes, and loads it when it is done.
+export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000, isBusy, isHeld = () => false, reload, settle = async () => true, now = Date.now, log = console.warn, setTimer = setInterval }) {
+  const state = { loadedAt: now(), reloads: 0, forced: 0, failures: 0 };
   let running = null;
 
   // Any load counts: a pairing recovery or a navigation by Messages itself
   // also fetched the list again.
   const loaded = () => {
     state.loadedAt = now();
-    state.waitingSince = null;
   };
 
-  async function run({ force = false } = {}) {
-    if (running) return running;
+  // wait: also see the reloaded list recorded before answering.
+  async function run({ force = false, wait = false } = {}) {
+    if (running) return wait ? running.then((ok) => ok && settle()) : running;
     running = (async () => {
       try {
         await reload();
         state.reloads++;
         if (force) state.forced++;
         loaded();
-        return true;
+        return wait ? await settle() : true;
       } catch (err) {
         state.failures++;
         log(`reload failed: ${String(err?.message ?? err).split('\n')[0]}`);
@@ -41,10 +42,9 @@ export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000,
   }
 
   async function tick() {
-    if (running || now() - state.loadedAt < every) return;
+    if (running || now() - state.loadedAt < every || isHeld()) return;
     const due = state.loadedAt + every;
     if (await isBusy()) {
-      state.waitingSince ??= now();
       if (now() - due < forceAfter) return;
       log(`The page has been busy for ${Math.round((now() - due) / 60000)} min past its reload; reloading anyway.`);
       return run({ force: true });
@@ -53,14 +53,16 @@ export function startPageRefresh({ every, retry = 5000, forceAfter = 10 * 60000,
   }
 
   // Reload as soon as the page is idle, for a caller that needs the current
-  // list now. Answers false when the page stayed busy for `wait`.
+  // list now, and answer once what the reloaded list shows is recorded.
+  // Answers false when the page stayed busy or held for `wait`, or the
+  // reloaded list was not recorded in time.
   async function refreshNow({ wait = 60000, step = 250, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
     const end = now() + wait;
-    while (await isBusy()) {
+    while (isHeld() || (await isBusy())) {
       if (now() >= end) return false;
       await sleep(step);
     }
-    return run();
+    return run({ wait: true });
   }
 
   const timer = setTimer(() => tick().catch((err) => log(`reload check failed: ${err.message}`)), retry);

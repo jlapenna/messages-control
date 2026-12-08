@@ -230,12 +230,12 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
           return send(res, ok ? 200 : 502, { ok, delivered, total: sent.length });
         }
         case '/api/refresh': {
-          // Waits for a running scan or read, then reloads. What the list
-          // shows afterwards is recorded like any other new message.
+          // Waits for a running scan or read, reloads, and answers once the
+          // reloaded list is in the message log, so /api/messages is current.
           const done = await refreshPage?.();
           if (done == null) return send(res, 503, { ok: false, error: 'the watcher is not watching yet' });
           const page = (await health()).page ?? null;
-          return send(res, done ? 200 : 409, done ? { ok: true, page } : { ok: false, error: 'the page stayed busy or the reload failed; try again shortly', page });
+          return send(res, done ? 200 : 409, done ? { ok: true, page } : { ok: false, error: 'the page stayed busy, the reload failed, or the reloaded list was not recorded in time; try again shortly', page });
         }
         case '/api/scan': {
           const opts = Object.fromEntries(['includeSeen', 'checkPictures', 'trashSpam', 'processAll'].map((k) => [k, !!body[k]]));

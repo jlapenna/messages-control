@@ -812,8 +812,17 @@ async function main() {
   // re-injected on load.
   refresh = startPageRefresh({
     every: Math.max(1, Number(settings.reloadMinutes) || 20) * 60000,
-    isBusy: async () => exiting || mending || (await page.evaluate(() => !!(globalThis.MessagesControlScanning || globalThis.MessagesControlReading)).catch(() => true)),
+    isHeld: () => exiting || mending,
+    // Recording: message-events.js is writing down what the list shows.
+    isBusy: () => page.evaluate(() => !!(globalThis.MessagesControlScanning || globalThis.MessagesControlReading || globalThis.MessagesControlRecording)).catch(() => true),
     reload: () => page.reload({ waitUntil: 'domcontentloaded' }),
+    // The reloaded list is in the message log once the watcher is back on
+    // the page, has looked at the list, and the list has stopped changing
+    // (Messages shows its cached rows first, then what the phone sent).
+    settle: () =>
+      page
+        .waitForFunction(() => globalThis.__mcInjected && globalThis.MessagesControlChecks > 0 && !globalThis.MessagesControlRecording && Date.now() - (globalThis.MessagesControlListChanged ?? 0) > 2000, null, { timeout: 90000, polling: 250 })
+        .then(() => true, () => false),
   });
   page.on('load', refresh.loaded);
   page.on('crash', () => fatal('The browser page crashed.', EXIT_ERROR));
