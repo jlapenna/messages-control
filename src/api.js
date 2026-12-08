@@ -341,7 +341,7 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
   const review = () => heldForReview(db, store, policy, settings);
 
   async function status() {
-    const { lastScan, baselined = false } = store.get(['lastScan', 'baselined']);
+    const { lastScan, baselined = false, scanOutcome = null, lastScanSuccess = null } = store.get(['lastScan', 'baselined', 'scanOutcome', 'lastScanSuccess']);
     const h = await health();
     return {
       ...h,
@@ -352,8 +352,9 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
         health: h,
         commit,
         modelFailing: !!backend.pausedUntil,
-        lastScan,
-        digestScheduled: Boolean(db.getMeta('digestSchedule')?.enabled),
+        scanOutcome,
+        lastScanSuccess,
+        digestSchedule: db.getMeta('digestSchedule'),
         lastDigest: db.getMeta('lastDigest'),
         lastDigestSuccess: db.getMeta('lastDigestSuccess'),
       }),

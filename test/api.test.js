@@ -16,7 +16,7 @@ vm.runInThisContext(fs.readFileSync(new URL('../policy.js', import.meta.url), 'u
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-api-'));
 const db = new Db(path.join(dir, 'state.db'));
 const store = new Store(path.join(dir, 'state.json'));
-store.set({ verdicts: { t1: { label: 'spam', score: 0.6, reason: 'maybe', time: 2 }, t2: { label: 'ok', score: 0.1, time: 1 } }, lastScan: { time: 1700000000000, summary: '25 threads listed' } });
+store.set({ verdicts: { t1: { label: 'spam', score: 0.6, reason: 'maybe', time: 2 }, t2: { label: 'ok', score: 0.1, time: 1 } }, lastScan: { time: 1700000000000, summary: 'Checking new threads…' }, scanOutcome: { ok: true, time: 1699999000000 }, lastScanSuccess: 1699999000000 });
 db.recordEvent({ time: Date.now() - 1000, label: 'spam', threadId: 't1', name: '+1 555', outcome: 'blocked & reported', reason: 'r', score: 0.9, rule: 'spam-block' });
 const settings = { ...DEFAULTS, mode: 'full', dryRun: true, apiKey: 'k' };
 const delivered = [];
@@ -250,6 +250,7 @@ test('status carries the shared status contract beside its own fields', async (t
   };
   const meta = ['digestSchedule', 'lastDigest', 'lastDigestSuccess'];
   t.after(() => {
+    store.set({ scanOutcome: { ok: true, time: 1699999000000 } });
     healthy = { ok: true, alive: true, paired: true };
     backend.pausedUntil = 0;
     for (const key of meta) db.setMeta(key, null);
@@ -264,16 +265,31 @@ test('status carries the shared status contract beside its own fields', async (t
   assert.equal(body.reason, null);
   assert.match(body.checked_at, UTC);
   assert.deepEqual(body.dependencies, ['browser', 'pairing', 'page', 'model'].map((name) => ({ name, ok: true, reason: null })));
-  assert.deepEqual(body.work, [{ scope: 'scan', outcome: 'success', last_success: '2023-11-14T22:13:20Z', expected_interval_seconds: null }]);
+  // lastScan is a progress snapshot; only a scan that ended moves the scope.
+  assert.deepEqual(body.work, [{ scope: 'scan', outcome: 'success', last_success: '2023-11-14T21:56:40Z', expected_interval_seconds: null }]);
+  store.set({ scanOutcome: { ok: false, time: 1700000600000 } });
+  body = await read();
+  assert.equal(body.state, 'degraded');
+  assert.equal(body.reason, 'The last scan failed');
+  assert.deepEqual(body.work, [{ scope: 'scan', outcome: 'failed', last_success: '2023-11-14T21:56:40Z', expected_interval_seconds: null }]);
+  store.set({ scanOutcome: { ok: true, time: 1699999000000 } });
   // The fields clients already read are still there.
   for (const key of ['alive', 'paired', 'canSignIn', 'mode', 'dryRun', 'lastScan', 'lastDigest', 'last24h', 'llm', 'startedAt']) assert.ok(key in body, `${key} is kept`);
 
   // A lost pairing is the upstream sign-in: 200, and the state says so.
-  healthy = { ok: false, alive: true, paired: false, pairing: true, pairingStage: 'waiting' };
+  for (const lost of [{ unpaired: true, pairing: false }, { unpaired: false, pairing: true, pairingStage: 'waiting' }]) {
+    healthy = { ok: false, alive: true, paired: false, ...lost };
+    body = await read();
+    assert.equal(body.state, 'reauth_required');
+    assert.match(body.reason, /not paired/);
+    assert.deepEqual(body.dependencies.filter((d) => !d.ok).map((d) => d.name), ['pairing']);
+  }
+
+  // A page still loading shows neither screen: unknown, not a lost pairing.
+  healthy = { ok: false, alive: true, paired: false, unpaired: false, pairing: false };
   body = await read();
-  assert.equal(body.state, 'reauth_required');
-  assert.match(body.reason, /not paired/);
-  assert.deepEqual(body.dependencies.filter((d) => !d.ok).map((d) => d.name), ['pairing']);
+  assert.equal(body.state, 'degraded');
+  assert.equal(body.reason, 'Pairing is unknown while the Messages page is loading');
 
   // A browser that does not answer cannot say the pairing is lost.
   healthy = { ok: false, alive: false, paired: false };
@@ -300,10 +316,15 @@ test('status carries the shared status contract beside its own fields', async (t
 
   // The digest is a work scope only while it is scheduled.
   for (const key of meta) db.setMeta(key, null);
-  db.setMeta('digestSchedule', { enabled: true, since: 1, time: '08:00' });
+  db.setMeta('digestSchedule', { enabled: true, since: Date.now() - 3600000, time: '08:00' });
   body = await read();
   assert.equal(body.state, 'ok', 'a digest that has not run yet is not a failure');
   assert.deepEqual(body.work[1], { scope: 'digest', outcome: null, last_success: null, expected_interval_seconds: 86400 });
+  db.setMeta('digestSchedule', { enabled: true, since: Date.now() - 3 * 86400000, time: '08:00' });
+  body = await read();
+  assert.equal(body.state, 'degraded', 'a digest that never ran is overdue two days after it was scheduled');
+  assert.match(body.reason, /^The daily digest has never succeeded since it was scheduled at \d{4}-/);
+  db.setMeta('digestSchedule', { enabled: true, since: Date.now() - 3600000, time: '08:00' });
   db.setMeta('lastDigest', { time: Date.now(), ok: false, delivered: 0, total: 1 });
   body = await read();
   assert.equal(body.state, 'degraded');

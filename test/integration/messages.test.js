@@ -283,6 +283,7 @@ test('a text whose push never reached the page is in the log as soon as a refres
   assert.equal(page.reloads, before.reloads + 1);
   assert.ok(page.loadedAt > before.loadedAt, 'the page counts as loaded again');
   assert.equal((await (await api('/api/status')).json()).ok, true, 'the watcher is back on the reloaded page');
+  await until(async () => (await (await api('/api/status')).json()).work[0].outcome === 'success', 15000, 'a scan of the reloaded page that ran to its end');
   mock.arrive('t-rcs', 'Still there after the reload?');
   await until(async () => ((await texts()).includes('Still there after the reload?') ? true : null), 20000, 'a pushed message after the reload');
 });

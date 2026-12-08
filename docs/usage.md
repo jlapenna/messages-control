@@ -208,15 +208,20 @@ container, and firewall the port to that proxy.
   status contract shared by the owner's services beside its own fields:
   `service` (`messages-control`), `commit` (the same value as `/healthz`),
   `state`, `ok`, `reason`, `checked_at`, `dependencies` and `work`. `state` is
-  `reauth_required` when a responsive browser is not paired with the phone;
-  else `degraded` when a dependency is not ok, the last scheduled digest
-  failed or none has succeeded for two days; else `ok`. `ok` is exactly
+  `reauth_required` when the page shows the pairing screen or the watcher is
+  recovering the pairing (a page still loading is unknown, so `degraded`);
+  else `degraded` when a dependency is not ok, the last scan or scheduled
+  digest failed, or no scheduled digest has succeeded for two days (counted
+  from when it was scheduled until the first success); else `ok`. `ok` is exactly
   `state == "ok"`, and `reason` is one sentence naming the first problem or
   `null`. `dependencies` lists `browser`, `pairing`, `page` (the watcher
   loaded on a list that is reloaded on time) and `model` (not ok while the
   classifier endpoint is failing), each `{name, ok, reason}`. `work` lists
   `scan` and, when `digest.time` is set, `digest`, each `{scope, outcome,
-  last_success, expected_interval_seconds}` with RFC 3339 UTC times. This `ok`
+  last_success, expected_interval_seconds}` with RFC 3339 UTC times. Only a
+  scan that ran to its end is a `scan` success; `lastScan` is also written
+  while one is under way. `/healthz` and `/api/status` also carry `unpaired`,
+  true when the page shows the pairing screen. This `ok`
   is stricter than `messages_control_healthy` and the `ok` in `/healthz`,
   which do not count the model or the digest. Building the answer reads only
   the local browser and the state the process holds; nothing is sent to
