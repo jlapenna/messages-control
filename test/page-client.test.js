@@ -103,18 +103,21 @@ test('a page without the logger says so after looking for a minute', () => {
   assert.deepEqual(sent.map((e) => e.event), ['untapped']);
 });
 
-test('a connection the page closed itself is reported but is no reason to reload', () => {
+test('a connection the page closed itself counts as taken by another tab', () => {
   let now = 0;
   const m = createClientMonitor({ now: () => now, log: () => {} });
   m.record({ event: 'tapped' });
   m.record({ event: 'bound', time: 0 });
   m.record({ event: 'disconnect', time: 0 });
-  now = 30 * MIN;
-  assert.equal(m.reloadReason(), null, 'another browser may hold the session');
-  assert.deepEqual([m.status().connected, m.status().paused, m.status().downSeconds], [false, true, 1800]);
+  now = 29 * MIN;
+  assert.equal(m.reloadReason(), null, 'another tab may hold the session');
+  assert.deepEqual([m.status().connected, m.status().paused, m.status().taken, m.yielding(), m.status().downSeconds], [false, true, true, true, 1740]);
+  // The RCS connection's lines do not bring the session back.
   m.record({ event: 'listen', attempt: 1, time: now });
-  now += 3 * MIN;
-  assert.match(m.reloadReason(), /down for 33 min/, 'a new attempt that never binds is one');
+  m.record({ event: 'bound', time: now });
+  now = 31 * MIN;
+  assert.deepEqual([m.status().connected, m.yielding()], [false, false]);
+  assert.match(m.reloadReason(), /took the session 31 min ago/);
 });
 
 test('the connection is described in one line, and a page load starts its counts over', () => {
@@ -187,7 +190,9 @@ test('a session another browser took reads as down, and is taken back after half
   m.reset();
   m.record({ event: 'tapped' });
   m.record({ event: 'session', status: 'ACTIVE', time: now });
-  assert.deepEqual([m.status().connected, m.status().taken, m.reloadReason()], [true, false, null]);
+  assert.deepEqual([m.status().connected, m.status().taken, m.reloadReason()], [null, false, null], 'an active session without a bind seen is not yet known to be connected');
+  m.record({ event: 'bound', time: now });
+  assert.equal(m.status().connected, true);
 });
 
 test('updates the phone pushes are counted by type', () => {

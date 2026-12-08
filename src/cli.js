@@ -850,6 +850,9 @@ async function main() {
     // when it stays down, rather than waiting out the timer.
     reason: () => clientMonitor.reloadReason(),
     isHeld: () => exiting || mending,
+    // Another browser has the session: the periodic reload would take it
+    // back before the monitor's own wait is over.
+    defer: () => clientMonitor.yielding(),
     // Recording: message-events.js is writing down what the list shows.
     isBusy: () => page.evaluate(() => !!(globalThis.MessagesControlScanning || globalThis.MessagesControlReading || globalThis.MessagesControlRecording)).catch(() => true),
     // The clock starts over as soon as the new document is there, before

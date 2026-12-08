@@ -194,3 +194,21 @@ test('a reload wanted for a reason that keeps failing ends in a stale page, unti
   await refresh.tick();
   assert.deepEqual([refresh.status().stale, refresh.status().triggered], [false, 1], 'a reload that works clears it');
 });
+
+test('the periodic reload waits while the caller defers it; a reload for a reason does not', async () => {
+  let defer = true;
+  let why = null;
+  const { t, refresh } = setup({ defer: () => defer, reason: () => why });
+  t.now = 45 * MIN;
+  await refresh.tick();
+  assert.equal(t.reloads, 0, 'another browser has the session');
+  assert.deepEqual([refresh.status().overdueSeconds, refresh.status().stale], [0, false], 'a deferred reload is not overdue');
+  why = 'the session came due';
+  await refresh.tick();
+  assert.equal(t.reloads, 1);
+  why = null;
+  t.now += 20 * MIN;
+  defer = false;
+  await refresh.tick();
+  assert.equal(t.reloads, 2);
+});

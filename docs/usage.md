@@ -236,7 +236,8 @@ container, and firewall the port to that proxy.
   page's session (it does for a page with no user activity), or when Google
   has a new build, at most once every 10 minutes. A session another browser
   took over (Messages for web opened elsewhere and "Use here" chosen) is
-  left to it for 30 minutes and then taken back by a reload: the page cannot
+  left to it for 30 minutes (the periodic reload waits too) and then taken
+  back by a reload: the page cannot
   tell when the other browser is done, and no text reaches it meanwhile. The
   other browser then shows "Use here" again. [How the page works inside](messages-web-internals.md)
   has the details. As a backstop it also reloads a page older than `reloadMinutes`
@@ -251,7 +252,7 @@ container, and firewall the port to that proxy.
   `session` is the page's last session status and `sessionEnded` the reason
   the phone ended it, if it did; `taken` means another browser or tab has
   it. `connected` is true only with a working connection and an active
-  session: the page keeps a second connection for RCS that stays up after
+  session, and null until a connection line has been seen: the page keeps a second connection for RCS that stays up after
   the session is gone. `pushAt` is when the phone last pushed an update,
   and `events` counts those as `push_conversations`, `push_settings`,
   `push_alert` or `push_<type number>`. `paused` means the page closed the

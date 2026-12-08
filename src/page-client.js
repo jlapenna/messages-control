@@ -93,7 +93,15 @@ export function createClientMonitor({ downAfter = 3 * 60000, yieldFor = 30 * 600
     } else if (DOWN.has(event)) {
       state.downSince ??= time;
     }
-    if (event === PAUSE) state.paused = true;
+    if (event === PAUSE) {
+      state.paused = true;
+      // Closed with no session status to say why: another tab took the tab
+      // lock. Counted as taken from now, like a session another browser took.
+      if (!state.ended) {
+        state.takenAt ??= time;
+        state.sessionDownSince ??= time;
+      }
+    }
     else if (UP.has(event) || event === 'listen') state.paused = false;
     // Every line but the per-message one, which would be most of the log.
     if (event !== 'received' && !entry.replayed) {
@@ -113,13 +121,13 @@ export function createClientMonitor({ downAfter = 3 * 60000, yieldFor = 30 * 600
         const held = now() - state.takenAt;
         return held < yieldFor ? null : `another browser took the session ${Math.round(held / 60000)} min ago and no text has reached the page since`;
       }
-      // A page that closed its connection itself without saying why may have
-      // lost the session to another tab (the tab lock does not report a
-      // takeover): nothing short of the reasons above reloads it.
-      if (state.paused) return null;
       if (state.newVersion) return 'Google has a new version of the page';
       if (state.downSince == null || now() - state.downSince < downAfter) return null;
       return `the page's connection to Google has been down for ${Math.round((now() - state.downSince) / 60000)} min (last: ${state.last})`;
+    },
+    // True while a taken session is being left to whoever took it.
+    yielding() {
+      return !state.ended && state.takenAt != null && now() - state.takenAt < yieldFor;
     },
     // One line on the connection, for the record of a text the page missed.
     describe() {
@@ -130,7 +138,7 @@ export function createClientMonitor({ downAfter = 3 * 60000, yieldFor = 30 * 600
     status() {
       const since = Math.min(state.downSince ?? Infinity, state.sessionDownSince ?? Infinity);
       const down = since === Infinity ? 0 : Math.max(0, now() - since);
-      return { tapped: state.tapped, connected: state.tapped && (state.last != null || state.session != null) ? since === Infinity : null, last: state.last, lastAt: state.lastAt, receivedAt: state.receivedAt, downSeconds: Math.floor(down / 1000), paused: state.paused, session: state.session, sessionEnded: state.ended, taken: state.takenAt != null, pushAt: state.pushAt, events: { ...counts } };
+      return { tapped: state.tapped, connected: !state.tapped ? null : since !== Infinity ? false : state.last != null ? true : null, last: state.last, lastAt: state.lastAt, receivedAt: state.receivedAt, downSeconds: Math.floor(down / 1000), paused: state.paused, session: state.session, sessionEnded: state.ended, taken: state.takenAt != null, pushAt: state.pushAt, events: { ...counts } };
     },
   };
 }
