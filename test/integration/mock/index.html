@@ -316,7 +316,12 @@
     // about the connection.
     clientLogger.log('T', 'PubSub', '[Mock] tick');
     if (logged > clientLog.length) logged = 0;
-    for (; logged < clientLog.length; logged++) clientLogger.log('I', 'TachyonClient', clientLog[logged]);
+    for (; logged < clientLog.length; logged++) {
+      // "session:STATUS" is the session service's line; the rest the connection's.
+      const line = clientLog[logged];
+      if (line.startsWith('session:')) clientLogger.log('I', 'BaseBugleSessionService', `Session status: ${line.slice(8)}`);
+      else clientLogger.log('I', 'TachyonClient', line);
+    }
     if (version === state.version) return;
     state = await (await fetch('/__state')).json();
     renderList();

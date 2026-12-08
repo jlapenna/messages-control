@@ -13,13 +13,20 @@ const DOWN = new Set(['listen', 'rebind', 'ended', 'error', 'disconnect', 'auth_
 // from whoever is using it, so it is left to the backstop reload.
 const PAUSE = 'disconnect';
 const KNOWN = new Set([...UP, ...DOWN, 'polling', 'cancelled']);
+// The session the phone grants the page (docs/messages-web-internals.md).
+// The phone ends it when the page reports no user activity or after its own
+// timeout, and the page then disconnects for good: only a reload starts a
+// new one. A session another browser took over is theirs to keep.
+const ENDED = { INACTIVE_LACK_OF_ACTIVITY: 'for lack of activity', INACTIVE_TIMEOUT: 'after its timeout' };
+const TAKEN = new Set(['INACTIVE_PREEMPTED', 'INACTIVE_PREEMPTED_RPC']);
+const SIDE = new Set(['user_inactive', 'activity_notified', 'new_version']);
 
 export function createClientMonitor({ downAfter = 3 * 60000, now = Date.now, log = console.log } = {}) {
   let state;
   const counts = {};
   const reset = () => {
     for (const k of Object.keys(counts)) delete counts[k];
-    state = { tapped: null, last: null, lastAt: null, receivedAt: null, downSince: null, paused: false };
+    state = { tapped: null, last: null, lastAt: null, receivedAt: null, downSince: null, paused: false, session: null, ended: null, taken: false, newVersion: false };
   };
   reset();
 
@@ -30,6 +37,25 @@ export function createClientMonitor({ downAfter = 3 * 60000, now = Date.now, log
     if (event === 'tapped' || event === 'untapped') {
       state.tapped = event === 'tapped';
       if (!state.tapped) log('Page client log not found: Google changed its page; reloading on the timer only.');
+      return;
+    }
+    if (event === 'session') {
+      const { status } = entry;
+      if (typeof status !== 'string' || !/^[A-Z_]{1,40}$/.test(status)) return;
+      counts[`session_${status.toLowerCase()}`] = (counts[`session_${status.toLowerCase()}`] ?? 0) + 1;
+      state.session = status;
+      if (status === 'ACTIVE') {
+        state.ended = null;
+        state.taken = false;
+      } else if (ENDED[status]) state.ended = status;
+      else if (TAKEN.has(status)) state.taken = true;
+      if (!entry.replayed) log(`Page client: session ${status}`);
+      return;
+    }
+    if (SIDE.has(event)) {
+      counts[event] = (counts[event] ?? 0) + 1;
+      if (event === 'new_version') state.newVersion = true;
+      if (event !== 'activity_notified' && !entry.replayed) log(`Page client: ${event}`);
       return;
     }
     if (!KNOWN.has(event)) return;
@@ -58,18 +84,25 @@ export function createClientMonitor({ downAfter = 3 * 60000, now = Date.now, log
     reset,
     // Why the page should be reloaded now, or null.
     reloadReason() {
-      if (state.paused || state.downSince == null || now() - state.downSince < downAfter) return null;
+      if (state.taken) return null;
+      if (state.ended) return `the phone ended the page's session ${ENDED[state.ended]}`;
+      // A page that closed its connection itself without saying why may have
+      // lost the session to another tab (the tab lock does not report a
+      // takeover): nothing short of the reasons above reloads it.
+      if (state.paused) return null;
+      if (state.newVersion) return 'Google has a new version of the page';
+      if (state.downSince == null || now() - state.downSince < downAfter) return null;
       return `the page's connection to Google has been down for ${Math.round((now() - state.downSince) / 60000)} min (last: ${state.last})`;
     },
     // One line on the connection, for the record of a text the page missed.
     describe() {
       if (!state.tapped) return 'connection log not read';
       const ago = (t) => (t == null ? 'never' : `${Math.round((now() - t) / 60000)} min before`);
-      return `connection ${state.last == null ? 'unknown' : state.downSince == null ? 'up' : `down ${Math.round((now() - state.downSince) / 60000)} min`}, last event ${state.last ?? 'none'} ${ago(state.lastAt)}, last message from Google ${ago(state.receivedAt)}, events ${JSON.stringify(counts)}`;
+      return `connection ${state.last == null ? 'unknown' : state.downSince == null ? 'up' : `down ${Math.round((now() - state.downSince) / 60000)} min`}, last event ${state.last ?? 'none'} ${ago(state.lastAt)}, last message from Google ${ago(state.receivedAt)}, session ${state.session ?? 'unknown'}, events ${JSON.stringify(counts)}`;
     },
     status() {
       const down = state.downSince == null ? 0 : Math.max(0, now() - state.downSince);
-      return { tapped: state.tapped, connected: state.tapped && state.last != null ? state.downSince == null : null, last: state.last, lastAt: state.lastAt, receivedAt: state.receivedAt, downSeconds: Math.floor(down / 1000), paused: state.paused, events: { ...counts } };
+      return { tapped: state.tapped, connected: state.tapped && state.last != null ? state.downSince == null : null, last: state.last, lastAt: state.lastAt, receivedAt: state.receivedAt, downSeconds: Math.floor(down / 1000), paused: state.paused, session: state.session, sessionEnded: state.ended, events: { ...counts } };
     },
   };
 }

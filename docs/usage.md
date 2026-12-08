@@ -232,8 +232,11 @@ container, and firewall the port to that proxy.
   nothing in the conversation list to show it. The watcher reads the page's
   own client log (connection events only: attempts, binds, errors, rebinds
   and a count of messages received; never their text) and reloads the page
-  when the connection has been down for 3 minutes, at most once every 10
-  minutes. As a backstop it also reloads a page older than `reloadMinutes`
+  when the connection has been down for 3 minutes, when the phone ends the
+  page's session (it does for a page with no user activity), or when Google
+  has a new build, at most once every 10 minutes. A session another browser
+  took over is left alone. [How the page works inside](messages-web-internals.md)
+  has the details. As a backstop it also reloads a page older than `reloadMinutes`
   (180). A reload waits for a running scan, read or send and is retried
   every few seconds; a page still busy 10 minutes past due is reloaded
   anyway, and a pairing recovery is never interrupted.
@@ -241,7 +244,9 @@ container, and firewall the port to that proxy.
   overdueSeconds, stale, reloads, forced, triggered, failures, client,
   found}`,
   where `client` is `{tapped, connected, last, lastAt, receivedAt,
-  downSeconds, paused, events}`. `paused` means the page closed the
+  downSeconds, paused, session, sessionEnded, events}`. `session` is the
+  page's last session status and `sessionEnded` the reason the phone ended
+  it, if it did. `paused` means the page closed the
   connection itself, as it does when another browser takes the session
   over; that is reported but never triggers a reload.
   `page.found` counts recorded texts by how they were found: `push` (the

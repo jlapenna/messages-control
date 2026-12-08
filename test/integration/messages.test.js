@@ -263,7 +263,15 @@ test("the page's own connection log reaches the status, from before the watcher 
   assert.equal(down.last, 'error');
   mock.clientLogs('ReceiveMessages request id: r2, instanceId: 0');
   await until(async () => ((await client()).connected ? true : null), 20000, 'the connection reported back');
+  // The phone ends an idle page's session: the watcher reloads it (not
+  // within ten minutes of a load, so here it only reports the reason).
+  mock.clientLogs('session:INACTIVE_LACK_OF_ACTIVITY');
+  const ended = await until(async () => ((await client()).sessionEnded ? client() : null), 20000, 'the ended session reported');
+  assert.equal(ended.session, 'INACTIVE_LACK_OF_ACTIVITY');
+  mock.clientLogs('session:ACTIVE');
+  await until(async () => ((await client()).sessionEnded === null && (await client()).session === 'ACTIVE' ? true : null), 20000, 'the session reported active again');
   const metrics = await (await api('/metrics')).text();
+  assert.match(metrics, /^messages_control_page_client_events_total\{event="session_inactive_lack_of_activity"\} 1$/m);
   assert.match(metrics, /^messages_control_page_client_tapped 1$/m);
   assert.match(metrics, /^messages_control_page_client_connected 1$/m);
   assert.match(metrics, /^messages_control_page_client_events_total\{event="error"\} 1$/m);

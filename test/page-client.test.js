@@ -126,10 +126,64 @@ test('the connection is described in one line, and a page load starts its counts
   m.record({ event: 'bound', time: 0 });
   m.record({ event: 'received', time: 5 * MIN });
   now = 65 * MIN;
-  assert.equal(m.describe(), 'connection up, last event received 60 min before, last message from Google 60 min before, events {"bound":1,"received":1}');
+  assert.equal(m.describe(), 'connection up, last event received 60 min before, last message from Google 60 min before, session unknown, events {"bound":1,"received":1}');
   m.record({ event: 'error', code: 14, time: now });
   now += 2 * MIN;
   assert.match(m.describe(), /^connection down 2 min, last event error 2 min before/);
   m.reset();
   assert.deepEqual(m.status().events, {});
+});
+
+test('a session the phone ended is a reason to reload at once; one another browser took is not', () => {
+  const logs = [];
+  const m = createClientMonitor({ now: () => 0, log: (l) => logs.push(l) });
+  m.record({ event: 'tapped' });
+  m.record({ event: 'bound', time: 0 });
+  m.record({ event: 'session', status: 'ACTIVE' });
+  assert.equal(m.reloadReason(), null);
+  m.record({ event: 'user_inactive' });
+  m.record({ event: 'activity_notified' });
+  assert.equal(m.reloadReason(), null, 'an idle user is reported, not acted on');
+  m.record({ event: 'session', status: 'INACTIVE_LACK_OF_ACTIVITY' });
+  m.record({ event: 'disconnect' });
+  m.record({ event: 'session', status: 'DISCONNECTED' });
+  assert.equal(m.reloadReason(), "the phone ended the page's session for lack of activity");
+  assert.deepEqual([m.status().session, m.status().sessionEnded], ['DISCONNECTED', 'INACTIVE_LACK_OF_ACTIVITY']);
+  assert.deepEqual(m.status().events, { bound: 1, session_active: 1, user_inactive: 1, activity_notified: 1, session_inactive_lack_of_activity: 1, disconnect: 1, session_disconnected: 1 });
+  assert.deepEqual(logs.filter((l) => /session|user/.test(l)), ['Page client: session ACTIVE', 'Page client: user_inactive', 'Page client: session INACTIVE_LACK_OF_ACTIVITY', 'Page client: session DISCONNECTED']);
+  m.reset();
+  m.record({ event: 'session', status: 'INACTIVE_TIMEOUT' });
+  assert.match(m.reloadReason(), /after its timeout/);
+  m.reset();
+  m.record({ event: 'session', status: 'INACTIVE_PREEMPTED' });
+  m.record({ event: 'disconnect' });
+  m.record({ event: 'session', status: 'DISCONNECTED' });
+  assert.equal(m.reloadReason(), null, 'the other browser keeps the session');
+  m.record({ event: 'session', status: 'not a status' });
+  assert.equal(m.status().session, 'DISCONNECTED');
+});
+
+test('a new build of the page is a reason to reload', () => {
+  const m = createClientMonitor({ log: () => {} });
+  m.record({ event: 'new_version' });
+  assert.equal(m.reloadReason(), 'Google has a new version of the page');
+  // Another tab taking the tab lock disconnects the page without a takeover status.
+  m.record({ event: 'disconnect' });
+  m.record({ event: 'session', status: 'DISCONNECTED' });
+  assert.equal(m.reloadReason(), null, 'not while the page may have lost its session to another tab');
+  m.record({ event: 'session', status: 'INACTIVE_TIMEOUT' });
+  assert.match(m.reloadReason(), /after its timeout/, 'a session the phone ended still is');
+});
+
+test('session, activity and new-build lines are passed on; other lines from those services are not', () => {
+  const { sent, Lg } = page();
+  const logger = new Lg();
+  logger.log('I', 'BaseBugleSessionService', 'Session status: INACTIVE_LACK_OF_ACTIVITY');
+  logger.log('I', 'BaseBugleSessionService', 'Session status: <script>');
+  logger.log('I', 'WebActivityService', 'User is inactive');
+  logger.log('I', 'WebActivityService', 'Focus change: 2');
+  logger.log('I', 'WebActivityService', 'Notifying backend of activity');
+  logger.log('I', 'WEB_ONLY_APP_UPDATE_SERVICE', 'New version detected');
+  logger.log('I', 'BugleBackendService', 'disconnect');
+  assert.deepEqual(sent.slice(1).map(({ time, ...e }) => e), [{ event: 'session', status: 'INACTIVE_LACK_OF_ACTIVITY' }, { event: 'user_inactive' }, { event: 'activity_notified' }, { event: 'new_version' }]);
 });

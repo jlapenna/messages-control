@@ -2,7 +2,10 @@
 //
 // Google's page keeps a log of its connection to Google ("Tachyon"): each
 // attempt to listen for messages, each bind, each error and rebind, each
-// message received. That is the only first-hand account of whether texts can
+// message received. It also logs the session the phone grants the page (the
+// phone ends it when the page shows no user activity, or another browser
+// takes over), whether the page counts its user as active, and when Google
+// has a new build. That is the only first-hand account of whether texts can
 // still reach this page, so the lines about the connection are passed to the
 // runner, which reloads the page when the connection stays down.
 //
@@ -10,16 +13,22 @@
 // bundle change with every build. If it is not found, the runner is told so
 // and falls back to its periodic reload.
 (() => {
-  const TAG = /^Tachyon/;
+  // Tachyon*: the connection. The others: the session the phone grants the
+  // page, whether the page counts its user as active, and a new build.
+  const TAG = /^(Tachyon|BaseBugleSessionService$|WebActivityService$|WEB_ONLY_APP_UPDATE_SERVICE$)/;
+  const SESSION = new Set(['ACTIVE', 'INACTIVE_LACK_OF_ACTIVITY', 'INACTIVE_TIMEOUT', 'INACTIVE_PREEMPTED', 'INACTIVE_PREEMPTED_RPC', 'DISCONNECTED']);
   const LINE = /^(\S+) ([A-Z]) (\S+) ([\s\S]*)$/;
   const report = (entry) =>
     chrome.runtime.sendMessage({ type: 'clientLog', entry }).catch((err) => console.warn('[messages-control] client log not passed on', err));
 
   // What a line says about the connection; the text never leaves the page
   // except for the few fields named here (attempt, reason, code).
-  function classify(value) {
+  function classify(value, tag) {
     const text = String(value);
     let m;
+    if (tag === 'BaseBugleSessionService') return (m = /^Session status: (\w+)$/.exec(text)) && SESSION.has(m[1]) ? { event: 'session', status: m[1] } : null;
+    if (tag === 'WebActivityService') return /^User is inactive/.test(text) ? { event: 'user_inactive' } : /^Notifying backend of activity/.test(text) ? { event: 'activity_notified' } : null;
+    if (tag === 'WEB_ONLY_APP_UPDATE_SERVICE') return /^New version detected/.test(text) ? { event: 'new_version' } : null;
     if ((m = /^listenForIncomingMessages attempt (\d+)/.exec(text))) return { event: 'listen', attempt: Number(m[1]) };
     if (/^ReceiveMessages request id/.test(text)) return { event: 'bound' };
     if (/^Received message/.test(text)) return { event: 'received' };
@@ -58,7 +67,7 @@
     for (const line of buffer ?? []) {
       const m = LINE.exec(line);
       if (!m || !TAG.test(m[3])) continue;
-      const entry = classify(m[4]);
+      const entry = classify(m[4], m[3]);
       const time = Date.parse(m[1]);
       if (entry && Number.isFinite(time)) report({ ...entry, time, replayed: true });
     }
@@ -74,7 +83,7 @@
           replay(this);
         }
         if (TAG.test(String(tag))) {
-          const entry = classify(value);
+          const entry = classify(value, String(tag));
           if (entry) report({ ...entry, time: Date.now() });
         }
       } catch {
