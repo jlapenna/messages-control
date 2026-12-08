@@ -18,6 +18,7 @@ export function createClientMonitor({ downAfter = 3 * 60000, now = Date.now, log
   let state;
   const counts = {};
   const reset = () => {
+    for (const k of Object.keys(counts)) delete counts[k];
     state = { tapped: null, last: null, lastAt: null, receivedAt: null, downSince: null, paused: false };
   };
   reset();
@@ -59,6 +60,12 @@ export function createClientMonitor({ downAfter = 3 * 60000, now = Date.now, log
     reloadReason() {
       if (state.paused || state.downSince == null || now() - state.downSince < downAfter) return null;
       return `the page's connection to Google has been down for ${Math.round((now() - state.downSince) / 60000)} min (last: ${state.last})`;
+    },
+    // One line on the connection, for the record of a text the page missed.
+    describe() {
+      if (!state.tapped) return 'connection log not read';
+      const ago = (t) => (t == null ? 'never' : `${Math.round((now() - t) / 60000)} min before`);
+      return `connection ${state.downSince == null ? 'up' : `down ${Math.round((now() - state.downSince) / 60000)} min`}, last event ${state.last ?? 'none'} ${ago(state.lastAt)}, last message from Google ${ago(state.receivedAt)}, events ${JSON.stringify(counts)}`;
     },
     status() {
       const down = state.downSince == null ? 0 : Math.max(0, now() - state.downSince);

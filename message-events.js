@@ -15,6 +15,12 @@
   const LIMIT = 5000;
   const KEY = 'messageSnapshot';
   let checking = null;
+  // What the first look at a freshly loaded list finds, the page did not get
+  // by push: it was already there when the page loaded. The runner keeps
+  // count, because a text found this way after a reload is one Google's
+  // push never delivered to the page before it. (An empty list is not a
+  // first look: rows can still be filling in.)
+  let firstLook = true;
   let again = false;
 
   // The list previews a conversation's banner, not a message, while it has
@@ -76,7 +82,7 @@
           const { direction, text } = parse(t.snippet);
           // The runner answers { ok: false } when the write failed.
           const res = await chrome.runtime
-            .sendMessage({ type: 'message', event: { threadId: t.id, name: t.name, direction, text, unread: t.unread, listTime: t.timestamp, msgTime: t.msgTime } })
+            .sendMessage({ type: 'message', event: { threadId: t.id, name: t.name, direction, text, unread: t.unread, listTime: t.timestamp, msgTime: t.msgTime, found: firstLook ? 'load' : 'push' } })
             .catch((err) => ({ ok: false, error: err?.message ?? String(err) }));
           if (res?.ok === false) {
             console.warn('[messages-control] message event not recorded', res.error);
@@ -91,7 +97,10 @@
         await chrome.storage.local.set({ [KEY]: next });
         // Not while an event is still owed: the backstop tries it again.
         if (unrecorded) globalThis.MessagesControlChecks = 0;
-        else checked();
+        else {
+          checked();
+          firstLook = false;
+        }
       } while (again);
     })().finally(() => {
       checking = null;

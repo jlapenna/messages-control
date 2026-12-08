@@ -116,3 +116,19 @@ test('a connection the page closed itself is reported but is no reason to reload
   now += 3 * MIN;
   assert.match(m.reloadReason(), /down for 33 min/, 'a new attempt that never binds is one');
 });
+
+test('the connection is described in one line, and a page load starts its counts over', () => {
+  let now = 0;
+  const m = createClientMonitor({ now: () => now, log: () => {} });
+  assert.equal(m.describe(), 'connection log not read');
+  m.record({ event: 'tapped' });
+  m.record({ event: 'bound', time: 0 });
+  m.record({ event: 'received', time: 5 * MIN });
+  now = 65 * MIN;
+  assert.equal(m.describe(), 'connection up, last event received 60 min before, last message from Google 60 min before, events {"bound":1,"received":1}');
+  m.record({ event: 'error', code: 14, time: now });
+  now += 2 * MIN;
+  assert.match(m.describe(), /^connection down 2 min, last event error 2 min before/);
+  m.reset();
+  assert.deepEqual(m.status().events, {});
+});

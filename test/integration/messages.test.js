@@ -281,10 +281,14 @@ test('a text whose push never reached the page is in the log as soon as a refres
   assert.ok((await texts()).includes('Did you get this one?'), 'recorded by the time the refresh answers');
   const { page } = await res.json();
   assert.equal(page.reloads, before.reloads + 1);
+  assert.equal(page.found.reload, before.found.reload + 1, 'counted as a text only the reload showed');
+  assert.match(await (await api('/metrics')).text(), /^messages_control_messages_found_total\{by="reload"\} [1-9]/m);
   assert.ok(page.loadedAt > before.loadedAt, 'the page counts as loaded again');
   assert.equal((await (await api('/api/status')).json()).ok, true, 'the watcher is back on the reloaded page');
   mock.arrive('t-rcs', 'Still there after the reload?');
   await until(async () => ((await texts()).includes('Still there after the reload?') ? true : null), 20000, 'a pushed message after the reload');
+  const after = (await (await api('/api/status')).json()).page.found;
+  assert.deepEqual([after.reload, after.push], [page.found.reload, page.found.push + 1], 'a pushed text is not counted as missed');
 });
 
 test('a refresh of an empty inbox still answers', async () => {
