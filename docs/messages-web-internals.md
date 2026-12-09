@@ -25,7 +25,7 @@ Two rules for anything built on this:
 | Session | The phone grants the page a session and can end it. Tag `BaseBugleSessionService`, line `Session status: <status>`. | **Seen live**: `UNKNOWN`, then `ACTIVE` at load. The ended statuses are **read**. See below. |
 | Activity | `WebActivityService` counts the user as active while the window has focus and there was a trusted click, key, touch or wheel event in the last 2 minutes. While active it tells the phone once a minute ("Notifying backend of activity"). After 2 minutes without input it logs "User is inactive". | **Seen live**: one "Notifying backend of activity" a minute after load, "User is inactive" a minute later, then nothing. |
 | Store | An NgRx store with about 300 named actions (`[Conversations] CONVERSATION_UPDATE`, `[Messages] MESSAGE_UPDATE`, `[App] SET_DISCONNECTED_WITH_REASON`, …). Every dispatched action is logged under the tag `NGRX` with its type and a few fields (`[UserAlert] USER_ALERT_UPDATE type: 4`). | **Seen live.** Not hooked. |
-| Phone updates | Each update the phone pushes is logged by `BugleBackendService` as `[RPC] Received push update. type: <n> timestamp: … sId: … tachyonId: …`; each request to the phone as `[RPC] Make request <id> type: <n>`. Push types: 2 conversations (and their latest message), 5 settings, 6 an alert from the phone (session, battery, data connection); 3, 4, 7 and 10 exist and are not yet identified. Request types: 16 start a session, 31 capabilities, 1 list conversations, 22 report user activity. | **Seen live** (2, 5, 6; 16, 31, 1, 22). Pushes are counted by type. |
+| Phone updates | Each update the phone pushes is logged by `BugleBackendService` as `[RPC] Received push update. type: <n> timestamp: … sId: … tachyonId: …`; each request to the phone as `[RPC] Make request <id> type: <n>`. Push types: 2 conversations (and their latest message), 3 messages, 4 typing, 5 settings, 6 an alert from the phone (session, battery, data connection), 7 a request to acknowledge; 10 is not yet identified. A pushed message whose parts are not ready is set aside with the line `Ignoring msg update … Msg parts are not ready for rendering` (that line's tag is "Ignoring msg update"), and a push older than the last one seen for the same message or conversation is dropped. Request types: 16 start a session, 31 capabilities, 1 list conversations, 22 report user activity. | **Seen live** (2, 5, 6; 16, 31, 1, 22). Pushes are counted by type. |
 | Tab lock | `WebExclusiveTabService` logs "Taking exclusive tab lock": one tab per profile holds the session. | **Seen live.** |
 | New build | `WEB_ONLY_APP_UPDATE_SERVICE` logs "New version detected", then shows a "Refresh" toast. | **Seen live** on 2026-12-08; the watcher reloaded on it. |
 
@@ -86,6 +86,16 @@ Incoming texts in the same conversation arrived within seconds throughout.
 Whether the phone pushed the reaction and the page dropped it, or the phone
 never pushed it, is not known: pushes were not yet counted by type. They are
 now, and the record of a missed text says when the phone last pushed.
+
+An incoming text on 2026-12-09 showed the same thing: sent at 04:39 UTC,
+pushed by the phone within the minute (a conversation, six message and one
+typing update were counted at 04:39 to 04:40), never shown in the page's
+list, and found only by the reload at 06:15. The list recorder checks at
+least every 30 seconds, so the page itself did not show it. One path in the
+page's code drops such an update: a message whose parts are not ready is
+set aside until a later update for it. That line is now counted
+(`msg_ignored`), and the page is reloaded when no message update follows it
+within 5 minutes.
 
 ## Hooks not taken yet
 

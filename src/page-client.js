@@ -16,7 +16,11 @@ const PAUSE = 'disconnect';
 const KNOWN = new Set([...UP, ...DOWN, 'polling', 'cancelled']);
 // What the phone pushes, by the type number in the page's log line. The
 // others are counted by number.
-const PUSH = { 2: 'conversations', 5: 'settings', 6: 'alert' };
+const PUSH = { 2: 'conversations', 3: 'messages', 4: 'typing', 5: 'settings', 6: 'alert', 7: 'ack' };
+// A pushed message the page set aside because its parts were not ready to
+// show: only a later update for it, or a reload, shows it. When no message
+// update follows within this long, the page is reloaded.
+const IGNORED_FOR = 5 * 60000;
 // The session the phone grants the page (docs/messages-web-internals.md).
 // The phone ends it when the page reports no user activity or after its own
 // timeout, and the page then disconnects for good: only a reload starts a
@@ -30,14 +34,14 @@ const PUSH = { 2: 'conversations', 5: 'settings', 6: 'alert' };
 // whatever the connection lines say.
 const ENDED = { INACTIVE_LACK_OF_ACTIVITY: 'for lack of activity', INACTIVE_TIMEOUT: 'after its timeout' };
 const TAKEN = new Set(['INACTIVE_PREEMPTED', 'INACTIVE_PREEMPTED_RPC']);
-const SIDE = new Set(['user_inactive', 'activity_notified', 'new_version']);
+const SIDE = new Set(['user_inactive', 'activity_notified', 'new_version', 'msg_ignored']);
 
 export function createClientMonitor({ downAfter = 3 * 60000, yieldFor = 30 * 60000, now = Date.now, log = console.log } = {}) {
   let state;
   const counts = {};
   const reset = () => {
     for (const k of Object.keys(counts)) delete counts[k];
-    state = { tapped: null, last: null, lastAt: null, receivedAt: null, downSince: null, paused: false, session: null, sessionDownSince: null, ended: null, takenAt: null, pushAt: null, newVersion: false };
+    state = { tapped: null, last: null, lastAt: null, receivedAt: null, downSince: null, paused: false, session: null, sessionDownSince: null, ended: null, takenAt: null, pushAt: null, ignoredAt: null, newVersion: false };
   };
   reset();
 
@@ -74,11 +78,14 @@ export function createClientMonitor({ downAfter = 3 * 60000, yieldFor = 30 * 600
       const name = `push_${PUSH[entry.kind] ?? entry.kind}`;
       counts[name] = (counts[name] ?? 0) + 1;
       state.pushAt = time;
+      // A later message update may be the one that shows it.
+      if (entry.kind === 3 && state.ignoredAt != null && time > state.ignoredAt) state.ignoredAt = null;
       return;
     }
     if (SIDE.has(event)) {
       counts[event] = (counts[event] ?? 0) + 1;
       if (event === 'new_version') state.newVersion = true;
+      if (event === 'msg_ignored') state.ignoredAt ??= time;
       if (event !== 'activity_notified' && !entry.replayed) log(`Page client: ${event}`);
       return;
     }
@@ -122,6 +129,7 @@ export function createClientMonitor({ downAfter = 3 * 60000, yieldFor = 30 * 600
         return held < yieldFor ? null : `another browser took the session ${Math.round(held / 60000)} min ago and no text has reached the page since`;
       }
       if (state.newVersion) return 'Google has a new version of the page';
+      if (state.ignoredAt != null && now() - state.ignoredAt >= IGNORED_FOR) return `the page set aside a pushed message it could not show ${Math.round((now() - state.ignoredAt) / 60000)} min ago and nothing has shown it since`;
       if (state.downSince == null || now() - state.downSince < downAfter) return null;
       return `the page's connection to Google has been down for ${Math.round((now() - state.downSince) / 60000)} min (last: ${state.last})`;
     },
