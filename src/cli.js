@@ -20,6 +20,7 @@ import { launchBrowser, readDebugPort, usableDebugPort } from './browser.js';
 import { sourceRevision, versionText } from './version.js';
 import { createClientMonitor } from './page-client.js';
 import { startPageRefresh } from './refresh.js';
+import { createPublisher, pairingEvents } from './lcars-events.js';
 import { LIST, MESSAGES_URL, pair, pairingState, resumePairing, waitForPairing, waitForState } from './pair.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -495,12 +496,17 @@ async function main() {
     const open = await fetch(`http://127.0.0.1:${debugPort}/json/version`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
     console.warn(open ? `DEBUG: the browser's DevTools protocol is open on 127.0.0.1:${debugPort}; anything that reaches it controls the signed-in session. Remove ${debugFile} and restart to close it.` : `DEBUG: DevTools was asked for on port ${debugPort} but did not open.`);
   }
+  // Events for LCARS (src/lcars-events.js): only the watcher publishes, and
+  // only with LCARS_HOOK_URL and LCARS_HOOK_SECRET in its environment.
+  const lcarsEvents = createPublisher({ env: command === 'run' ? process.env : {} });
+  const pairingEvent = pairingEvents(db, lcarsEvents);
   let apiServer = null;
   let digestScheduler = null;
   const shutdown = async (code = 0) => {
     if (exiting) return;
     exiting = true;
     digestScheduler?.stop();
+    lcarsEvents.stop();
     apiServer?.close();
     store.flush();
     db.close();
@@ -539,7 +545,8 @@ async function main() {
     page,
     onLog: (entry) => {
       try {
-        db.recordEvent(entry);
+        const id = db.recordEvent(entry);
+        if (/^held for review/.test(entry.outcome ?? '')) lcarsEvents.note('review-queued', id);
       } catch (err) {
         console.warn('event not recorded:', err.message);
       }
@@ -556,6 +563,7 @@ async function main() {
         throw err;
       }
       messageEvents.emit('message', row);
+      if (row.direction === 'in') lcarsEvents.note('text-received', row.id);
       // How the text was found. One the first look at a reloaded page finds
       // was not pushed to the page before it: the record of a missed push,
       // with what the page's connection looked like while it was missing.
@@ -639,7 +647,12 @@ async function main() {
   const pageCalls = { sendText: (msg) => typeAndSend(String(msg.text ?? '')), startChat: (msg) => startChat(String(msg.to ?? '')) };
   await page.exposeFunction('__mcSend', (msg) => (pageCalls[msg.type] ?? ((m) => backend.handle(m)))(msg));
   await page.exposeFunction('__mcStorage', (op, arg) => {
+    // A scan that failed after one that did not: published once, not again
+    // for each failed scan that follows.
+    const ended = op === 'set' ? arg?.scanOutcome : null;
+    const failedBefore = ended ? store.get('scanOutcome').scanOutcome?.ok === false : false;
     const res = store[op](arg) ?? {};
+    if (ended?.ok === false && !failedBefore && Number.isSafeInteger(ended.time)) lcarsEvents.publish('scan-failed', `scan-failed.${ended.time}`);
     // Keep the queryable copy of the verdicts current.
     if (op === 'set' && arg?.verdicts) {
       try {
@@ -700,12 +713,14 @@ async function main() {
     console.log('Pairing stage:', stage);
   }
   async function ensurePaired() {
-    if ((await waitForState(page)) === 'paired') return;
+    if ((await waitForState(page)) === 'paired') return pairingEvent(false);
+    pairingEvent(true);
     try {
       await requestPairing();
     } finally {
       pairingStage = null;
     }
+    if ((await pairingState(page).catch(() => null)) === 'paired') pairingEvent(false);
   }
   async function requestPairing() {
     const onApproval = (photo, message) => {
@@ -764,7 +779,7 @@ async function main() {
       return { ok: paired && await injected() && !pageAge?.stale, alive, paired, unpaired: pairingSeen === 'unpaired', pairing: pairingStage !== null, pairingStage, page: pageAge, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
     };
     try {
-      apiServer = await startApi({ settings, bind: apiConf.bind, port: apiConf.port, token: apiConf.token, hosts: apiConf.hosts ?? [], db, store, backend, health, deliver, refreshPage: () => refresh?.refreshNow() ?? null, messageEvents, policy: loadPolicy(), commit: sourceRevision(root), notify: sendNotification });
+      apiServer = await startApi({ settings, bind: apiConf.bind, port: apiConf.port, token: apiConf.token, hosts: apiConf.hosts ?? [], db, store, backend, health, deliver, refreshPage: () => refresh?.refreshNow() ?? null, messageEvents, policy: loadPolicy(), commit: sourceRevision(root), notify: sendNotification, lcarsEvents });
     } catch (err) {
       console.warn(`API not started (${err.message}); healthz and the dashboard are off.`);
     }

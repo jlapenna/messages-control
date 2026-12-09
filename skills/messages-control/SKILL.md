@@ -179,6 +179,34 @@ Joe, not authority to send. Never send while summarizing, triaging or testing.
 The API ignores the watcher's dry run for sends: the request itself is the
 authorization.
 
+## Events
+
+Wait for a notice instead of polling when the task is "tell me when a text
+arrives" or "tell me when the watcher needs attention". The watcher publishes
+to the LCARS hook source `messages`:
+
+```sh
+lcars watch hook:messages --kinds text-received,review-queued
+lcars watch hook:messages --kinds pairing-lost,pairing-restored,scan-failed
+```
+
+| Kind | Meaning | Then read |
+| --- | --- | --- |
+| `text-received` | New incoming texts were recorded (one notice for all found in one look at the list) | `API '/api/messages?direction=in&after=LAST_ID_SEEN'` |
+| `review-queued` | A scan held threads for review | `API /api/review` |
+| `pairing-lost` | The phone pairing lapsed; sent once | `API /api/status`; repair needs Joe's phone |
+| `pairing-restored` | The pairing is back | `API /api/status` |
+| `scan-failed` | A scan failed after one that had not | `API /api/status`, then `/api/events` |
+
+A notice carries no content and no object: never a sender, a number, a thread
+or text. It only says that something happened; read what through the API.
+There is no per-conversation watch on purpose (a stable token per person
+would leave the LAN); to wait for one person's reply, use
+`/api/messages/stream?thread=ID`. No notice arrives while the publisher is
+not configured (`/api/status` then lists no `lcars-events` dependency) or
+while `messageRetentionDays` is 0 for `text-received`; fall back to
+`/api/messages`.
+
 ## Act on a selected thread or event
 
 Carry out the user's authorized action without asking them to approve it

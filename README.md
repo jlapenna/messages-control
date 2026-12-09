@@ -106,12 +106,38 @@ Use HTTPS for remote endpoints. Pair Google Messages in the same Chrome profile.
 The extension uses the same classification settings and rules. The local
 web dashboard, CLI, service and digest features belong to the standalone runner.
 
+## Events
+
+The standalone watcher can tell an [Agent LCARS](https://github.com/jlapenna/agent-lcars)
+hook source what it notices, so an agent waits for a notice instead of polling
+the API. It is off unless both `LCARS_HOOK_URL` (the whole endpoint, source
+name included) and `LCARS_HOOK_SECRET` are in the watcher's environment. With
+the source registered as `messages`:
+
+```sh
+lcars watch hook:messages --kinds text-received,review-queued,pairing-lost,pairing-restored,scan-failed
+```
+
+| Kind | Meaning |
+| --- | --- |
+| `text-received` | The watcher recorded one or more new incoming texts in a look at the list. |
+| `review-queued` | A scan held one or more threads for a person to review. |
+| `pairing-lost` | The browser is no longer paired with the phone. Sent once, not while it stays lost. |
+| `pairing-restored` | The pairing is back. |
+| `scan-failed` | A scan failed after one that had not. |
+
+A notice carries no content: no sender, number, thread or text, only the kind
+and an id made of the kind and a number this install counts. Read the details
+through the API (`/api/messages`, `/api/review`, `/api/status`). The
+[usage guide](docs/usage.md#events-for-lcars) has the delivery rules and metrics.
+
 ## Privacy and data
 
 Message text, sender names and enabled pictures are sent to your configured
 AI provider. Its privacy and retention terms apply. Block & report sends
 information to Google; optional STOP replies, notifications and digests send
-data to their configured recipients.
+data to their configured recipients. Events for LCARS, when configured, carry
+no message content, sender or thread.
 
 Configuration contains credentials. The standalone runner stores its browser
 profile, message state, activity previews and the previews of new messages

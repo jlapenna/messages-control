@@ -119,6 +119,8 @@ fixture when changing its downloader dependencies.
   and the config file.
 - `src/db.js`: the SQLite events and verdicts tables. `src/notify.js`:
   Telegram, Slack and command notifications. `src/digest.js`: the digest text.
+  `src/lcars-events.js`: the events published to an LCARS hook source
+  (kinds, signing, the delivery queue).
   `src/api.js` and `src/dashboard.html`: the local API, `/healthz`,
   `/metrics` and the dashboard. `src/status.js`: the shared status contract
   fields of `/api/status`.
