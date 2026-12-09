@@ -8,7 +8,9 @@
 //                 failed or its last success is older than twice its expected
 //                 interval; else ok. ok is exactly state === 'ok'.
 //   dependencies  browser, pairing, page (the watcher loaded on a list that is
-//                 reloaded on time) and model (the classifier endpoint).
+//                 reloaded on time) and model (the classifier endpoint); and
+//                 lcars-events while the LCARS event publisher is configured
+//                 (src/lcars-events.js), absent when it is not.
 //   work          scan (runs when the conversation list changes, so it has no
 //                 expected interval; only a scan that ran to its end counts)
 //                 and, when digest.time is set, the daily digest. A digest
@@ -56,8 +58,8 @@ function work({ scanOutcome, lastScanSuccess, digestSchedule, lastDigest, lastDi
 
 const WORK_NAMES = { scan: 'scan', digest: 'daily digest' };
 
-export function statusContract({ health: h, commit = null, modelFailing = false, scanOutcome = null, lastScanSuccess = null, digestSchedule = null, lastDigest = null, lastDigestSuccess = null, now = Date.now() }) {
-  const deps = dependencies(h, { modelFailing });
+export function statusContract({ health: h, commit = null, modelFailing = false, scanOutcome = null, lastScanSuccess = null, digestSchedule = null, lastDigest = null, lastDigestSuccess = null, lcarsEvents = null, now = Date.now() }) {
+  const deps = [...dependencies(h, { modelFailing }), ...(lcarsEvents ? [lcarsEvents] : [])];
   const scopes = work({ scanOutcome, lastScanSuccess, digestSchedule, lastDigest, lastDigestSuccess });
   // Until the first success, a scope is due from when it was scheduled.
   const since = { digest: utc(digestSchedule?.since) };

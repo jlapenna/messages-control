@@ -92,9 +92,9 @@ export class Db {
     this.upsertMeta.run(String(key), JSON.stringify(value));
   }
 
-  // One log entry (the row content.js logs), as it happened.
+  // One log entry (the row content.js logs), as it happened. Returns its id.
   recordEvent(e) {
-    this.insertEvent.run(
+    const { lastInsertRowid } = this.insertEvent.run(
       e.time ?? Date.now(),
       e.label ?? null,
       e.threadId ?? null,
@@ -106,6 +106,7 @@ export class Db {
       e.method ?? null,
       e.text == null ? null : String(e.text).slice(0, 500),
     );
+    return Number(lastInsertRowid);
   }
 
   // One new message seen in the conversation list (message-events.js).

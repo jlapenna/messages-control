@@ -125,6 +125,39 @@ test('metrics is Prometheus text and needs no token on a loopback Host', async (
   assert.match(failText, /^messages_control_digest_last_ok 0$/m);
 });
 
+test('the LCARS publisher is a dependency and a metric only while it is configured', async (t) => {
+  const start = (lcarsEvents) => startApi({ settings, port: 0, token: 'secret-token', db, store, backend, health: async () => healthy, policy: globalThis.MessagesPolicy, lcarsEvents, log: () => {} });
+  const read = async (s, route) => (await fetch(`http://127.0.0.1:${s.address().port}${route}`, { headers: auth }));
+  let dep = null;
+  const publisher = { dependency: () => dep, stats: () => ({ queueDepth: 3, counts: [{ kind: 'text-received', outcome: 'delivered', value: 2 }, { kind: 'scan-failed', outcome: 'retrying', value: 4 }] }) };
+  const s = await start(publisher);
+  t.after(() => s.close());
+
+  // Off: no dependency at all, and the state is what it was.
+  let body = await (await read(s, '/api/status')).json();
+  assert.deepEqual(body.dependencies.map((d) => d.name), ['browser', 'pairing', 'page', 'model']);
+  assert.equal(body.state, 'ok');
+
+  dep = { name: 'lcars-events', ok: true, reason: null };
+  body = await (await read(s, '/api/status')).json();
+  assert.deepEqual(body.dependencies.at(-1), dep);
+  assert.equal(body.state, 'ok');
+
+  dep = { name: 'lcars-events', ok: false, reason: 'LCARS refused the last event (HTTP 401): the hook source or its secret is wrong' };
+  body = await (await read(s, '/api/status')).json();
+  assert.equal(body.state, 'degraded');
+  assert.equal(body.reason, dep.reason);
+
+  const text = await (await read(s, '/metrics')).text();
+  assert.match(text, /^messages_control_lcars_events_total\{kind="text-received",outcome="delivered"\} 2$/m);
+  assert.match(text, /^messages_control_lcars_events_total\{kind="scan-failed",outcome="retrying"\} 4$/m);
+  assert.match(text, /^messages_control_lcars_events_queue_depth 3$/m);
+  // The same scrape twice mirrors the totals, it does not add them up.
+  assert.match(await (await read(s, '/metrics')).text(), /outcome="delivered"\} 2$/m);
+  // Without a publisher (one-off commands, older callers) the queue is 0.
+  assert.match(await (await fetch(`${base}/metrics`)).text(), /^messages_control_lcars_events_queue_depth 0$/m);
+});
+
 test('metrics reports classifier time after the wall clock moves backwards', async (t) => {
   const backend = new Backend({ settings });
   const metricsServer = await startApi({

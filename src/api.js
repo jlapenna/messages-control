@@ -52,7 +52,7 @@ export function sendRequest(body) {
   return { thread, to, text };
 }
 
-export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = [], db, store, backend, health, deliver, refreshPage = null, messageEvents = null, policy, commit = null, notify = null, log = console.log }) {
+export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = [], db, store, backend, health, deliver, refreshPage = null, messageEvents = null, policy, commit = null, notify = null, lcarsEvents = null, log = console.log }) {
   // The viewer enforces its own owner login. Only redirect to a configured
   // HTTPS origin, never a caller-supplied URL or a link containing credentials.
   const viewer = URL.parse(settings.api?.pairingOrigin);
@@ -369,6 +369,7 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
         digestSchedule: db.getMeta('digestSchedule'),
         lastDigest: db.getMeta('lastDigest'),
         lastDigestSuccess: db.getMeta('lastDigestSuccess'),
+        lcarsEvents: lcarsEvents?.dependency() ?? null,
       }),
       canSignIn: !!login && !!h.pairing && !h.paired && h.alive,
       mode: settings.mode,
@@ -410,6 +411,8 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     llmCalls: counter('messages_control_llm_calls_total', 'Classifier calls since the process started.'),
     llmFailures: counter('messages_control_llm_failures_total', 'Classifier calls that failed since the process started.'),
     llmSeconds: counter('messages_control_llm_seconds_total', 'Time spent in the classifier since the process started.'),
+    lcarsEvents: counter('messages_control_lcars_events_total', 'Events for LCARS since the process started, by kind and outcome: delivered, duplicate (LCARS had it already), rejected (LCARS refused it; not sent again), dropped (the queue was full or the event waited over an hour) and retrying (one count per failed try).', ['kind', 'outcome']),
+    lcarsQueue: gauge('messages_control_lcars_events_queue_depth', 'Events waiting to be delivered to LCARS (0 while the publisher is off).'),
     processStart: gauge('process_start_time_seconds', 'Start time of the process since unix epoch in seconds.'),
   };
   // Exported only once a scheduled digest has run, so an alert on 0 means a
@@ -473,6 +476,10 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
       c.reset();
       c.inc(value ?? 0);
     }
+    const published = lcarsEvents?.stats() ?? { queueDepth: 0, counts: [] };
+    m.lcarsQueue.set(published.queueDepth);
+    m.lcarsEvents.reset();
+    for (const { kind, outcome, value } of published.counts) m.lcarsEvents.inc({ kind, outcome }, value);
     return registry.metrics();
   }
 

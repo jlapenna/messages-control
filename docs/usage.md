@@ -189,6 +189,8 @@ container, and firewall the port to that proxy.
   `messages_control_events_total{outcome=…}`,
   `messages_control_verdicts{label=…}`, `messages_control_llm_calls_total`,
   `messages_control_llm_failures_total`, `messages_control_llm_seconds_total`,
+  `messages_control_lcars_events_total{kind=…,outcome=…}` and
+  `messages_control_lcars_events_queue_depth` ([Events for LCARS](#events-for-lcars)),
   `process_start_time_seconds`.
 - `/` — the dashboard: health, the last 24 hours, the review queue with
   keep/archive/block/trash buttons (a thread leaves the queue once acted on,
@@ -229,7 +231,9 @@ container, and firewall the port to that proxy.
   `state == "ok"`, and `reason` is one sentence naming the first problem or
   `null`. `dependencies` lists `browser`, `pairing`, `page` (the watcher
   loaded on a list that is reloaded on time) and `model` (not ok while the
-  classifier endpoint is failing), each `{name, ok, reason}`. `work` lists
+  classifier endpoint is failing), each `{name, ok, reason}`, and
+  `lcars-events` only while the [LCARS event publisher](#events-for-lcars) is
+  configured. `work` lists
   `scan` and, when `digest.time` is set, `digest`, each `{scope, outcome,
   last_success, expected_interval_seconds}` with RFC 3339 UTC times. Only a
   scan that ran to its end is a `scan` success; `lastScan` is also written
@@ -362,6 +366,48 @@ Prometheus scrape config:
 
 Alert on `messages_control_healthy == 0` (or the target going down) and on
 `increase(messages_control_llm_failures_total[1h]) > 5`.
+
+### Events for LCARS
+
+The watcher (`run`) can publish what it already notices to an
+[Agent LCARS](https://github.com/jlapenna/agent-lcars) hook source, so an
+agent runs `lcars watch hook:messages` instead of polling this API. It is
+configured by the environment only and is off, with no network call, unless
+both are set:
+
+- `LCARS_HOOK_URL`: the whole endpoint, source name included
+  (`https://<console>/api/hooks/messages`). Only an `https` URL without
+  credentials is accepted.
+- `LCARS_HOOK_SECRET`: the source's signing key. It is never logged.
+
+| Kind | Sent when | Id |
+| --- | --- | --- |
+| `text-received` | New incoming texts were recorded. All found within 3 seconds are one event. Needs `messageRetentionDays` above 0. | `text-received.<highest message row id>` |
+| `review-queued` | A scan logged threads as held for review; all within 3 seconds are one event. | `review-queued.<highest event row id>` |
+| `pairing-lost` | The page shows the pairing screen. Once per loss, also across restarts. | `pairing-lost.<loss count>` |
+| `pairing-restored` | The pairing is back after a loss. | `pairing-restored.<loss count>` |
+| `scan-failed` | A scan failed and the one before it had not. | `scan-failed.<when it ended, ms>` |
+
+An event is `{id, kind, occurredAt}` and nothing else. It leaves the LAN, so
+it has no sender, number, thread id or text, and no `object`: the numbers in
+an id are this install's own row ids, a counter and a clock. Whoever gets
+the notice reads the details from `/api/messages` (`after=<id>` with the row
+id before the one in the event id), `/api/review` and `/api/status`.
+
+Publishing never waits on LCARS: events queue in memory (200 at most, the
+oldest dropped first) and a background task sends them with a 5-second
+timeout, signed with `LCARS-Signature: t=<ms>,s=<HMAC-SHA256 of "<t>.<body>">`.
+A 200 is done (`delivered`, or `duplicate` when LCARS had the id). A 408,
+429, 5xx or network error is tried again with the same id, backing off up to
+5 minutes, for an hour, then `dropped`. Any other answer is `rejected` and
+not sent again. Events still queued when the watcher stops are lost; the
+service stays the record of what happened.
+`messages_control_lcars_events_total{kind,outcome}` counts `delivered`,
+`duplicate`, `rejected`, `dropped` and `retrying` (one per failed try), and
+`messages_control_lcars_events_queue_depth` the events waiting. While the
+publisher is configured, `/api/status` lists a `lcars-events` dependency that
+is not ok when deliveries have been failing for over 15 minutes or LCARS
+last answered 400 or 401.
 
 ## Running as a service
 
