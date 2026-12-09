@@ -122,6 +122,13 @@ fixture when changing its downloader dependencies.
   `src/api.js` and `src/dashboard.html`: the local API, `/healthz`,
   `/metrics` and the dashboard. `src/status.js`: the shared status contract
   fields of `/api/status`.
+  `src/openapi.json`: the route document served at `/api/openapi.json`, one
+  operation per entry of the `routes` table in `src/api.js`, each with its
+  `x-side-effect` class.
+- `skills/messages-control/`: the client skill agents load to operate a
+  running watcher over its API (installed on workstations from `main`). It
+  changes in the same pull request as the routes it describes. The
+  development skill is `.agents/skills/messages-control-dev/`.
 - `background.js`, `panel.*`, `options.*`, `settings.js`: the same code as a
   Chrome extension (load unpacked in a Chrome that is already paired).
   `settings.js` holds the defaults for both.

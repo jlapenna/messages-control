@@ -22,8 +22,14 @@ import { statusContract } from './status.js';
 //   POST /api/send {thread | to, text}                         sends a text now (dry run does not apply)
 //   POST /api/digest {since}                                   sends the digest now to the notify channels
 //   POST /api/refresh                                          reloads the Messages page now, so the list is what the phone has
+//   GET  /api/openapi.json                                     the route document: every /api/ route with its side-effect class
 // /api/* needs "Authorization: Bearer <api.token>".
+// Every /api/ route is one entry in the `routes` table inside startApi and
+// one operation in src/openapi.json; test/openapi.test.js keeps the two equal.
 const DASHBOARD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dashboard.html');
+// The route document, read once: a broken file stops the watcher at start
+// rather than at the first request.
+const OPENAPI = JSON.stringify(JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'openapi.json'), 'utf8')));
 const START = Date.now();
 const REPLAY_PAGE = 500;
 
@@ -149,106 +155,112 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     if ((req.method === 'POST' || url.pathname.startsWith('/api/threads')) && !ready(await health())) {
       return send(res, 503, { ok: false, error: 'Messages watcher is not ready' });
     }
-    if (req.method === 'GET') {
-      if (url.pathname === '/api/messages/stream') return stream(req, res, url);
-      const threadMatch = /^\/api\/threads\/([^/]+)\/messages$/.exec(url.pathname);
-      if (threadMatch) {
-        const limit = clamp(url.searchParams.get('limit'), 50, 500);
-        const r = await deliver({ type: 'readMessages', id: decodeURIComponent(threadMatch[1]), limit });
-        if (!r) return send(res, 409, { ok: false, error: 'no answer from the page' });
-        if (!r.ok) return send(res, /not in the loaded/.test(r.error ?? '') ? 404 : 409, r);
-        return send(res, 200, r.thread);
-      }
-      const eventMatch = /^\/api\/events\/(\d+)$/.exec(url.pathname);
-      if (eventMatch) {
-        const event = db.event(Number(eventMatch[1]));
-        if (!event) return send(res, 404, { error: 'event not found' });
-        return send(res, 200, eventDetails(db, store, event));
-      }
-      switch (url.pathname) {
-        case '/api/status':
-          return send(res, 200, await status());
-        case '/api/events': {
-          const since = Number(url.searchParams.get('since') ?? 0);
-          const limit = Math.min(1000, Number(url.searchParams.get('limit') ?? 100));
-          return send(res, 200, db.events({ since, limit }).map(({ text, ...r }) => r));
-        }
-        case '/api/messages':
-          return send(res, 200, db.messages(messageQuery(url)));
-        case '/api/threads': {
-          const r = await deliver({ type: 'threads', q: url.searchParams.get('q') ?? '', limit: clamp(url.searchParams.get('limit'), 50, 1000) });
-          return r?.ok ? send(res, 200, r.threads) : send(res, 409, r ?? { ok: false, error: 'no answer from the page' });
-        }
-        case '/api/review':
-          return send(res, 200, review());
-        case '/api/policies':
-          return send(res, 200, { mode: settings.mode, dryRun: settings.dryRun, threshold: settings.threshold, spamAction: settings.spamAction, rules: policy.rules(settings) });
-        case '/api/verdicts': {
-          const { verdicts = {} } = store.get('verdicts');
-          return send(res, 200, verdicts);
-        }
-        default:
-          return send(res, 404, { error: 'not found' });
-      }
+    // POST bodies are read before the route is looked up, so a bad body on
+    // any path is reported the same way.
+    const body = req.method === 'POST' ? await readJson(req) : null;
+    for (const [route, run] of Object.entries(routes)) {
+      const [method, template] = route.split(' ');
+      if (method !== req.method) continue;
+      const params = matchPath(template, url.pathname);
+      if (params) return run({ req, res, url, body, params });
     }
-    if (req.method === 'POST') {
-      const body = await readJson(req);
-      switch (url.pathname) {
-        case '/api/act': {
-          if (!body.id || !/^(block|trash|archive|keep)$/.test(body.action ?? '')) return send(res, 400, { error: 'id and action (block|trash|archive|keep) required' });
-          const r = await deliver({ type: 'act', id: String(body.id), action: body.action, live: !settings.dryRun });
-          return send(res, r?.ok ? 200 : 409, r ?? { ok: false, error: 'no answer from the page' });
-        }
-        case '/api/undo': {
-          const target = undoTarget(db, store, body.event);
-          if (target.error === 'not_found') return send(res, 404, { error: `no event ${body.event}` });
-          if (!target.ok) return send(res, 400, { error: `event ${target.event.id} ("${target.event.outcome}") cannot be undone` });
-          const r = await deliver(target.msg);
-          return send(res, r?.ok ? 200 : 409, r ?? { ok: false, error: 'no answer from the page' });
-        }
-        case '/api/send': {
-          const request = sendRequest(body);
-          if (request.error) return send(res, 400, { ok: false, error: request.error });
-          const r = await deliver({ type: 'sendMessage', ...request });
-          if (!r) return send(res, 409, { ok: false, error: 'no answer from the page' });
-          return send(res, r.ok ? 200 : /not in the loaded/.test(r.error ?? '') ? 404 : 409, r);
-        }
-        case '/api/digest': {
-          // An on-demand digest through the configured notify channels. It
-          // leaves the scheduled digest's metrics alone, like `digest --send`.
-          if (!notify) return send(res, 503, { ok: false, error: 'notifications are not available in this watcher' });
-          let since;
-          try {
-            since = parseSince(body.since ?? '24h');
-          } catch {
-            return send(res, 400, { ok: false, error: 'since wants a number and h, d or m, e.g. "24h"' });
-          }
-          const now = Date.now();
-          const sent = await notify(settings, 'digest', digestText(db, { since: now - since, now }));
-          const delivered = sent.filter(Boolean).length;
-          if (!sent.length) return send(res, 409, { ok: false, error: 'no notify channel takes the digest', delivered: 0, total: 0 });
-          const ok = delivered === sent.length;
-          return send(res, ok ? 200 : 502, { ok, delivered, total: sent.length });
-        }
-        case '/api/refresh': {
-          // Waits for a running scan or read, reloads, and answers once the
-          // reloaded list is in the message log, so /api/messages is current.
-          const done = await refreshPage?.();
-          if (done == null) return send(res, 503, { ok: false, error: 'the watcher is not watching yet' });
-          const page = (await health()).page ?? null;
-          return send(res, done ? 200 : 409, done ? { ok: true, page } : { ok: false, error: 'the page stayed busy, the reload failed, or the reloaded list was not recorded in time; try again shortly', page });
-        }
-        case '/api/scan': {
-          const opts = Object.fromEntries(['includeSeen', 'checkPictures', 'trashSpam', 'processAll'].map((k) => [k, !!body[k]]));
-          const r = await deliver({ type: 'scanNow', ...opts });
-          return send(res, 200, r ?? {});
-        }
-        default:
-          return send(res, 404, { error: 'not found' });
-      }
-    }
-    return send(res, 405, { error: 'method not allowed' });
+    return send(res, req.method === 'GET' || req.method === 'POST' ? 404 : 405, { error: req.method === 'GET' || req.method === 'POST' ? 'not found' : 'method not allowed' });
   }
+
+  // Path parameters of an OpenAPI path template ("/api/events/{id}") in a
+  // request path, or null when the path is another route.
+  const matchPath = (template, pathname) => {
+    const names = [];
+    const pattern = template.replace(/\{(\w+)\}/g, (_, name) => (names.push(name), '([^/]+)'));
+    const found = new RegExp(`^${pattern}$`).exec(pathname);
+    return found && Object.fromEntries(names.map((name, i) => [name, found[i + 1]]));
+  };
+
+  // Every route under /api/, keyed "METHOD path" with OpenAPI path templates.
+  // src/openapi.json documents exactly these keys.
+  const routes = {
+    'GET /api/openapi.json': ({ res }) => send(res, 200, OPENAPI),
+    'GET /api/status': async ({ res }) => send(res, 200, await status()),
+    'GET /api/events': ({ res, url }) => {
+      const since = Number(url.searchParams.get('since') ?? 0);
+      const limit = Math.min(1000, Number(url.searchParams.get('limit') ?? 100));
+      return send(res, 200, db.events({ since, limit }).map(({ text, ...r }) => r));
+    },
+    'GET /api/events/{id}': ({ res, params }) => {
+      if (!/^\d+$/.test(params.id)) return send(res, 404, { error: 'not found' });
+      const event = db.event(Number(params.id));
+      if (!event) return send(res, 404, { error: 'event not found' });
+      return send(res, 200, eventDetails(db, store, event));
+    },
+    'GET /api/messages': ({ res, url }) => send(res, 200, db.messages(messageQuery(url))),
+    'GET /api/messages/stream': ({ req, res, url }) => stream(req, res, url),
+    'GET /api/threads': async ({ res, url }) => {
+      const r = await deliver({ type: 'threads', q: url.searchParams.get('q') ?? '', limit: clamp(url.searchParams.get('limit'), 50, 1000) });
+      return r?.ok ? send(res, 200, r.threads) : send(res, 409, r ?? { ok: false, error: 'no answer from the page' });
+    },
+    'GET /api/threads/{id}/messages': async ({ res, url, params }) => {
+      const limit = clamp(url.searchParams.get('limit'), 50, 500);
+      const r = await deliver({ type: 'readMessages', id: decodeURIComponent(params.id), limit });
+      if (!r) return send(res, 409, { ok: false, error: 'no answer from the page' });
+      if (!r.ok) return send(res, /not in the loaded/.test(r.error ?? '') ? 404 : 409, r);
+      return send(res, 200, r.thread);
+    },
+    'GET /api/review': ({ res }) => send(res, 200, review()),
+    'GET /api/policies': ({ res }) => send(res, 200, { mode: settings.mode, dryRun: settings.dryRun, threshold: settings.threshold, spamAction: settings.spamAction, rules: policy.rules(settings) }),
+    'GET /api/verdicts': ({ res }) => {
+      const { verdicts = {} } = store.get('verdicts');
+      return send(res, 200, verdicts);
+    },
+    'POST /api/act': async ({ res, body }) => {
+      if (!body.id || !/^(block|trash|archive|keep)$/.test(body.action ?? '')) return send(res, 400, { error: 'id and action (block|trash|archive|keep) required' });
+      const r = await deliver({ type: 'act', id: String(body.id), action: body.action, live: !settings.dryRun });
+      return send(res, r?.ok ? 200 : 409, r ?? { ok: false, error: 'no answer from the page' });
+    },
+    'POST /api/undo': async ({ res, body }) => {
+      const target = undoTarget(db, store, body.event);
+      if (target.error === 'not_found') return send(res, 404, { error: `no event ${body.event}` });
+      if (!target.ok) return send(res, 400, { error: `event ${target.event.id} ("${target.event.outcome}") cannot be undone` });
+      const r = await deliver(target.msg);
+      return send(res, r?.ok ? 200 : 409, r ?? { ok: false, error: 'no answer from the page' });
+    },
+    'POST /api/send': async ({ res, body }) => {
+      const request = sendRequest(body);
+      if (request.error) return send(res, 400, { ok: false, error: request.error });
+      const r = await deliver({ type: 'sendMessage', ...request });
+      if (!r) return send(res, 409, { ok: false, error: 'no answer from the page' });
+      return send(res, r.ok ? 200 : /not in the loaded/.test(r.error ?? '') ? 404 : 409, r);
+    },
+    'POST /api/digest': async ({ res, body }) => {
+      // An on-demand digest through the configured notify channels. It
+      // leaves the scheduled digest's metrics alone, like `digest --send`.
+      if (!notify) return send(res, 503, { ok: false, error: 'notifications are not available in this watcher' });
+      let since;
+      try {
+        since = parseSince(body.since ?? '24h');
+      } catch {
+        return send(res, 400, { ok: false, error: 'since wants a number and h, d or m, e.g. "24h"' });
+      }
+      const now = Date.now();
+      const sent = await notify(settings, 'digest', digestText(db, { since: now - since, now }));
+      const delivered = sent.filter(Boolean).length;
+      if (!sent.length) return send(res, 409, { ok: false, error: 'no notify channel takes the digest', delivered: 0, total: 0 });
+      const ok = delivered === sent.length;
+      return send(res, ok ? 200 : 502, { ok, delivered, total: sent.length });
+    },
+    'POST /api/refresh': async ({ res }) => {
+      // Waits for a running scan or read, reloads, and answers once the
+      // reloaded list is in the message log, so /api/messages is current.
+      const done = await refreshPage?.();
+      if (done == null) return send(res, 503, { ok: false, error: 'the watcher is not watching yet' });
+      const page = (await health()).page ?? null;
+      return send(res, done ? 200 : 409, done ? { ok: true, page } : { ok: false, error: 'the page stayed busy, the reload failed, or the reloaded list was not recorded in time; try again shortly', page });
+    },
+    'POST /api/scan': async ({ res, body }) => {
+      const opts = Object.fromEntries(['includeSeen', 'checkPictures', 'trashSpam', 'processAll'].map((k) => [k, !!body[k]]));
+      const r = await deliver({ type: 'scanNow', ...opts });
+      return send(res, 200, r ?? {});
+    },
+  };
 
   const clamp = (value, fallback, max) => {
     const n = Number(value ?? fallback);
@@ -466,6 +478,8 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
 
   return new Promise((resolve, reject) => {
     server.once('error', reject);
+    // The route list, for the test that holds the route document to it.
+    server.routes = Object.keys(routes);
     server.listen(port, bind, () => {
       log(`API on http://${bind}:${port} (healthz, metrics; dashboard at /)`);
       resolve(server);
