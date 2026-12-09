@@ -270,8 +270,11 @@ container, and firewall the port to that proxy.
   it. `connected` is true only with a working connection and an active
   session, and null until a connection line has been seen: the page keeps a second connection for RCS that stays up after
   the session is gone. `pushAt` is when the phone last pushed an update,
-  and `events` counts those as `push_conversations`, `push_settings`,
-  `push_alert` or `push_<type number>`. `paused` means the page closed the
+  and `events` counts those as `push_conversations`, `push_messages`,
+  `push_typing`, `push_settings`, `push_alert`, `push_ack` or
+  `push_<type number>`. `msg_ignored` counts pushed messages the page set
+  aside because their parts were not ready to show; one that no later
+  message update follows within 5 minutes reloads the page. `paused` means the page closed the
   connection itself.
   `page.found` counts recorded texts by how they were found: `push` (the
   open page showed them), `reload` (only a page reload showed them, so

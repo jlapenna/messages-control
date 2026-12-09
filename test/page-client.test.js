@@ -195,13 +195,31 @@ test('a session another browser took reads as down, and is taken back after half
   assert.equal(m.status().connected, true);
 });
 
+test('a pushed message the page set aside is a reason to reload unless a later message update follows', () => {
+  let now = 0;
+  const logs = [];
+  const m = createClientMonitor({ now: () => now, log: (l) => logs.push(l) });
+  m.record({ event: 'tapped' });
+  m.record({ event: 'bound', time: 0 });
+  m.record({ event: 'msg_ignored', time: 0 });
+  m.record({ event: 'push', kind: 3, time: 0 });
+  now = 4 * MIN;
+  assert.equal(m.reloadReason(), null);
+  // An update at the same moment is not a later one.
+  now = 6 * MIN;
+  assert.match(m.reloadReason(), /set aside a pushed message it could not show 6 min ago/);
+  m.record({ event: 'push', kind: 3, time: now });
+  assert.equal(m.reloadReason(), null, 'a later message update may have shown it');
+  assert.deepEqual([m.status().events.msg_ignored, logs.includes('Page client: msg_ignored')], [1, true]);
+});
+
 test('updates the phone pushes are counted by type', () => {
   let now = 0;
   const m = createClientMonitor({ now: () => now, log: () => assert.fail('pushes are not logged one by one') });
   m.record({ event: 'tapped' });
-  for (const kind of [2, 2, 5, 6, 3]) m.record({ event: 'push', kind, time: 60000 });
+  for (const kind of [2, 2, 5, 6, 9]) m.record({ event: 'push', kind, time: 60000 });
   for (const kind of ['2', 100, -1, null]) m.record({ event: 'push', kind });
-  assert.deepEqual(m.status().events, { push_conversations: 2, push_settings: 1, push_alert: 1, push_3: 1 });
+  assert.deepEqual(m.status().events, { push_conversations: 2, push_settings: 1, push_alert: 1, push_9: 1 });
   assert.equal(m.status().pushAt, 60000);
   now = 5 * MIN;
   assert.match(m.describe(), /last update from the phone 4 min before/);
@@ -231,5 +249,7 @@ test('session, activity and new-build lines are passed on; other lines from thos
   logger.log('I', 'BugleBackendService', 'disconnect');
   logger.log('I', 'BugleBackendService', '[RPC] Received push update. type: 2 timestamp: 1796765098380000 sId: 0e1f tachyonId: 9a8b');
   logger.log('I', 'BugleBackendService', '[RPC] Received response for 0e1f');
-  assert.deepEqual(sent.slice(1).map(({ time, ...e }) => e), [{ event: 'session', status: 'INACTIVE_LACK_OF_ACTIVITY' }, { event: 'user_inactive' }, { event: 'activity_notified' }, { event: 'new_version' }, { event: 'push', kind: 2 }]);
+  logger.log('I', 'Ignoring msg update', 'BugleBackendService Msg parts are not ready for rendering. msg id: 12 conv id: 34');
+  logger.log('I', 'Ignoring msg update', 'something else');
+  assert.deepEqual(sent.slice(1).map(({ time, ...e }) => e), [{ event: 'session', status: 'INACTIVE_LACK_OF_ACTIVITY' }, { event: 'user_inactive' }, { event: 'activity_notified' }, { event: 'new_version' }, { event: 'push', kind: 2 }, { event: 'msg_ignored' }]);
 });
