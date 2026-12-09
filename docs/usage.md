@@ -199,6 +199,18 @@ container, and firewall the port to that proxy.
   full conversation or attachments. Viewing them does not open the Google
   Messages conversation or change its read status. If an older event has no
   saved preview, review and undo it in Google Messages instead.
+- `/api/openapi.json` — the route document: an OpenAPI 3.1 file
+  (`src/openapi.json`) listing every route under `/api/` with its parameters
+  and answers. Each operation carries `x-side-effect`, the highest class the
+  call can reach: `read` (durable state unchanged apart from the service's
+  caches of the account), `write` (only the service's own stored state),
+  `act` (acts toward a person or the Google Messages account: sending,
+  opening a conversation, which marks it read, blocking, deleting,
+  archiving, undoing, scanning, reloading the page, which scans again,
+  posting the digest) or `physical` (nothing
+  here). The class is documentation; no call is refused by class.
+  `test/openapi.test.js` holds the file to the router's route table, so a
+  new route needs its entry in both.
 - `/api/status`, `/api/events?since&limit`, `/api/events/:id`, `/api/review`, `/api/policies`,
   `/api/verdicts`; `POST /api/act {id, action}`, `POST /api/undo {event}`,
   `POST /api/scan {includeSeen, checkPictures, trashSpam, processAll}`,

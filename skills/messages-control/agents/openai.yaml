@@ -1,0 +1,4 @@
+interface:
+  display_name: "Messages Control"
+  short_description: "Follow, read, send and filter Google Messages with Messages Control"
+  default_prompt: "Use $messages-control to follow new texts, read or send messages, and review filtering activity through the running app."

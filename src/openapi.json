@@ -1,0 +1,1346 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Messages Control API",
+    "version": "1",
+    "description": "The watcher's HTTP API under /api/. Every operation carries `x-side-effect`, the highest class the call can reach, in this order: `read` leaves durable state unchanged apart from caches of upstream data (the recorded message log); `write` changes only the service's own stored state; `act` acts as the account owner toward another person or the Google Messages account (send a text, mark a conversation read, block, delete, archive, post to a notification channel); `physical` moves or consumes something in the real world. No route here is `write` or `physical` on its own: the one request that only changes the service's stored state, `keep` on /api/act, shares a route with account actions, so the route is `act`. The class is documentation: the service does not refuse a call by class. `/healthz`, `/metrics` and the dashboard at `/` are outside /api/ and not listed."
+  },
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "paths": {
+    "/api/openapi.json": {
+      "get": {
+        "summary": "This route document",
+        "x-side-effect": "read",
+        "description": "Serves the OpenAPI document packaged with the running build. Reads a file loaded at start; reaches neither the Messages page nor any outside service.",
+        "responses": {
+          "200": {
+            "description": "The OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/status": {
+      "get": {
+        "summary": "Watcher health and the shared status contract",
+        "x-side-effect": "read",
+        "description": "Built from the local browser's state and what the process holds; nothing is sent to Google or the model. Answers 200 whenever the process can answer; read `state` and `ok`.",
+        "responses": {
+          "200": {
+            "description": "The status contract fields beside the watcher's own.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events": {
+      "get": {
+        "summary": "Recorded filtering actions, newest first",
+        "x-side-effect": "read",
+        "description": "Reads the local event log. Saved previews are left out; use /api/events/{id} for one.",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0
+            },
+            "description": "Only events at or after this time, epoch milliseconds."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "maximum": 1000
+            },
+            "description": "At most this many."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events without their saved text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Event"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events/{id}": {
+      "get": {
+        "summary": "One recorded action with its saved preview",
+        "x-side-effect": "read",
+        "description": "Reads the local event log only: it does not open the conversation in Google Messages or change its read status.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Event id from /api/events."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The event with `text` (saved preview, null when none) and, for an undo with no snapshot, `previewSource` naming the earlier action the preview comes from.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/review": {
+      "get": {
+        "summary": "Threads the rules hold for a decision",
+        "x-side-effect": "read",
+        "description": "Computed from cached verdicts and the event log; message text is left out.",
+        "responses": {
+          "200": {
+            "description": "Held threads, newest verdict first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HeldThread"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/policies": {
+      "get": {
+        "summary": "The rules currently in force",
+        "x-side-effect": "read",
+        "description": "Reads the running configuration.",
+        "responses": {
+          "200": {
+            "description": "Mode, dry run, threshold, spam action and the rule list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "mode",
+                    "dryRun",
+                    "threshold",
+                    "spamAction",
+                    "rules"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "type": "string"
+                    },
+                    "dryRun": {
+                      "type": "boolean"
+                    },
+                    "threshold": {
+                      "type": "number"
+                    },
+                    "spamAction": {
+                      "type": "string"
+                    },
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/verdicts": {
+      "get": {
+        "summary": "Cached classifier verdicts by thread id",
+        "x-side-effect": "read",
+        "description": "Reads the local verdict cache; it does not call the classifier.",
+        "responses": {
+          "200": {
+            "description": "A map of thread id to verdict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/messages": {
+      "get": {
+        "summary": "Recorded new messages",
+        "x-side-effect": "read",
+        "description": "Reads the local message log (conversation-list previews recorded as they arrived). Opens nothing and does not change read status. Newest first; with `after`, the ones after that id, oldest first.",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Only rows after this message id, oldest first."
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0
+            },
+            "description": "Only messages at or after this time, epoch milliseconds."
+          },
+          {
+            "name": "thread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only this thread id."
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "in",
+                "out"
+              ]
+            },
+            "description": "Only incoming or outgoing."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Matches the text or the name."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "maximum": 1000
+            },
+            "description": "At most this many."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recorded messages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Message"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/messages/stream": {
+      "get": {
+        "summary": "Recorded new messages, live, as server-sent events",
+        "x-side-effect": "read",
+        "description": "The same rows as /api/messages, one `message` event each (`id:` is the row id), from the local log and the watcher's own events. Opens nothing. Reconnecting with `Last-Event-ID` or `after` replays what was missed. The connection stays open: bound it on the client.",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Replay rows after this message id first."
+          },
+          {
+            "name": "thread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only this thread id."
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "in",
+                "out"
+              ]
+            },
+            "description": "Only incoming or outgoing."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A server-sent event stream; each event's data is one Message.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/threads": {
+      "get": {
+        "summary": "The conversation list as the page shows it",
+        "x-side-effect": "read",
+        "description": "Read live from the open Messages page's list. No conversation is opened and nothing is marked read.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Matches the name or snippet."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 1000
+            },
+            "description": "At most this many."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Listed conversations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Thread"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The page gave no answer or is busy with a scan, read or send; retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Messages watcher is not ready (not paired, not loaded or stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/threads/{id}/messages": {
+      "get": {
+        "summary": "Open one conversation and return its messages",
+        "x-side-effect": "act",
+        "description": "Classed `act` although it is a GET: opening the conversation marks it read in the Google Messages account and sends an RCS read receipt to the other person when those are on. Call it only when the owner asked to read that conversation; use /api/messages to learn whether someone replied.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Thread id from /api/threads."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 500
+            },
+            "description": "At most this many messages."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The conversation, oldest message first; only currently loaded messages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The thread is not in the loaded list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The page gave no answer or is busy with a scan, read or send; retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Messages watcher is not ready (not paired, not loaded or stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/act": {
+      "post": {
+        "summary": "Block, delete, archive or keep one thread",
+        "x-side-effect": "act",
+        "description": "`block` blocks and reports the sender, `trash` deletes the conversation and `archive` archives it, all in the Google Messages account; delete has no undo in Messages for web. `keep` alone would be `write`: it only records in the service that the rules leave the thread alone. The route takes the highest class its actions reach, so it is `act`. While the watcher's `dryRun` is on, the action is logged and not performed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "action"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Thread id."
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "block",
+                      "trash",
+                      "archive",
+                      "keep"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The page's result; `row` is the new activity entry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` and a valid `action` are required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The page gave no answer or is busy with a scan, read or send; retry shortly. The outcome may be unknown: check /api/events before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Messages watcher is not ready (not paired, not loaded or stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/undo": {
+      "post": {
+        "summary": "Reverse a recorded block or archive",
+        "x-side-effect": "act",
+        "description": "Unblocks the sender or unarchives the conversation in the Google Messages account, and remembers the thread as kept. Performed even when the watcher is in dry run.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "event"
+                ],
+                "properties": {
+                  "event": {
+                    "type": "integer",
+                    "description": "Event id of the block or archive."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The page's result; `row` is the new activity entry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "That event cannot be undone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The page gave no answer or is busy with a scan, read or send; retry shortly. The outcome may be unknown: check /api/events before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Messages watcher is not ready (not paired, not loaded or stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scan": {
+      "post": {
+        "summary": "Run a scan now",
+        "x-side-effect": "act",
+        "description": "Classifies threads and applies the rules in force, which can block and report, delete or archive conversations in the Google Messages account (dry run stops blocking and deletion; full mode still archives old codes and notices). `checkPictures` opens picture threads, which marks them read and can send RCS read receipts. Classification sends message content to the configured model endpoint.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "includeSeen": {
+                    "type": "boolean",
+                    "description": "Reprocess the top threads."
+                  },
+                  "checkPictures": {
+                    "type": "boolean",
+                    "description": "Open pending picture threads."
+                  },
+                  "trashSpam": {
+                    "type": "boolean",
+                    "description": "Act on cached spam."
+                  },
+                  "processAll": {
+                    "type": "boolean",
+                    "description": "Process history."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ok, summary}` once the scan ends; an empty object when the page gave no answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "summary": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Messages watcher is not ready (not paired, not loaded or stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/send": {
+      "post": {
+        "summary": "Send a text from the phone",
+        "x-side-effect": "act",
+        "description": "Sends one text to a real person, now. The watcher's dry run does not apply: the request is the authorization. Give exactly one of `thread` or `to`. A number that is not a listed conversation goes through \"Start chat\", which can create a conversation that stays listed even if the send fails. 409 or a timeout leaves the outcome unknown: the text may have gone out, so check /api/messages before any retry.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "thread": {
+                    "type": "string",
+                    "description": "Thread id from /api/threads."
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "A phone number, 7 to 15 digits."
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "description": "One line."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The page showed the message as sent (not a delivery receipt).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "sent": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "started": {
+                          "type": "boolean"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "row": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The thread is not in the loaded list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Busy page, or the message did not show as sent. Outcome unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Messages watcher is not ready (not paired, not loaded or stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/digest": {
+      "post": {
+        "summary": "Send the digest now to the notify channels",
+        "x-side-effect": "act",
+        "description": "Posts a digest of recent activity to every configured notification channel (chat or push services outside this one). Classed `act` rather than `read` because a message is published to an outside account, although the channels are the owner's own; it changes nothing in Google Messages and leaves the scheduled digest's metrics alone.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "since": {
+                    "type": "string",
+                    "default": "24h",
+                    "description": "Window: a number and h, d or m."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Delivered to every channel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad `since`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No notify channel takes the digest.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Some channel failed; `delivered` and `total` say how many.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Notifications are not available, or the Messages watcher is not ready (not paired, not loaded or stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/refresh": {
+      "post": {
+        "summary": "Reload the Messages page now",
+        "x-side-effect": "act",
+        "description": "Reloads the conversation list in the watcher's browser and records what it shows, so /api/messages is current. The reload itself only refreshes the service's view of the account, but the reloaded page starts the watcher's automatic scan again: a thread the reload reveals can be classified and blocked, deleted or archived by the rules in force, and a picture thread can be opened, which marks it read and can send an RCS read receipt, even in dry run. Classed `act` for that, the highest class the call can reach. Waits for a running scan, read or send first.",
+        "responses": {
+          "200": {
+            "description": "`{ok: true, page}` once the reloaded list is recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "page": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The page stayed busy, the reload failed or the list was not recorded in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The watcher is not watching yet or is not paired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "`api.token` from the watcher's configuration."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "Status": {
+        "type": "object",
+        "description": "Further watcher fields (pairing, page, mode, counters) are present beside these.",
+        "required": [
+          "service",
+          "commit",
+          "ok",
+          "state",
+          "reason",
+          "checked_at",
+          "dependencies",
+          "work"
+        ],
+        "properties": {
+          "service": {
+            "type": "string",
+            "const": "messages-control"
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The source revision this process runs."
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Exactly `state == \"ok\"`."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded",
+              "reauth_required"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "work": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "type": "string"
+                },
+                "outcome": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "success",
+                    "failed",
+                    null
+                  ]
+                },
+                "last_success": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "expected_interval_seconds": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "description": "A row of the event log; other columns may be present.",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "time": {
+            "type": "integer",
+            "description": "Epoch milliseconds."
+          },
+          "thread_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "rule": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "EventDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Event"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Saved preview; empty when the event had no text, null when none is available."
+              },
+              "previewSource": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "time": {
+                    "type": "integer"
+                  },
+                  "outcome": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "HeldThread": {
+        "type": "object",
+        "description": "A cached verdict the rules hold; other verdict fields may be present.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "time": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "decision": {
+            "type": "object"
+          }
+        }
+      },
+      "Message": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "time": {
+            "type": "integer",
+            "description": "Epoch milliseconds."
+          },
+          "threadId": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "direction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "in",
+              "out",
+              null
+            ]
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unread": {
+            "type": "boolean"
+          },
+          "listTime": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "msgTime": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "Thread": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {},
+          "snippet": {},
+          "timestamp": {},
+          "msgTime": {},
+          "unread": {}
+        }
+      },
+      "Conversation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {},
+          "channel": {
+            "enum": [
+              "rcs",
+              "sms",
+              null
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "direction": {},
+                "sender": {},
+                "text": {},
+                "images": {},
+                "time": {},
+                "status": {},
+                "encrypted": {}
+              }
+            }
+          }
+        }
+      },
+      "PageResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "row": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "DigestResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "delivered": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  }
+}
