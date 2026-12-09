@@ -838,8 +838,11 @@ async function main() {
       if (state === 'unpaired') {
         await ensurePaired();
         await inject();
-      } else if (state === 'paired' && !(await injected())) {
-        await inject();
+      } else if (state === 'paired') {
+        // Also when a recovery ended in an error and the page paired anyway:
+        // the loss must not stay open.
+        pairingEvent(false);
+        if (!(await injected())) await inject();
       }
     } catch (err) {
       // A dead browser or crashed page answers nothing useful again: exit so

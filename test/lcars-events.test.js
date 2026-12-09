@@ -210,6 +210,34 @@ test('the queue is bounded: the oldest events are dropped and counted', async ()
   p.stop();
 });
 
+test('an overflow while a request is under way drops a waiting event, never the next one unsent', async () => {
+  for (const status of [200, 503]) {
+    const calls = [];
+    let release;
+    const fetchImpl = async (url, init) => {
+      calls.push(JSON.parse(Buffer.from(init.body).toString('utf8')).id);
+      if (calls.length === 1) await new Promise((resolve) => (release = resolve));
+      return answer(calls.length === 1 ? status : 200, { ok: true, outcome: 'routed' }, { 'Retry-After': '0' });
+    };
+    const p = createPublisher({ env, fetchImpl, maxQueue: 3, ...quiet });
+    p.publish('scan-failed', 'scan-failed.0');
+    await until(() => calls.length === 1);
+    // Five more while scan-failed.0 is on the wire: three wait, two are dropped.
+    for (let i = 1; i <= 5; i++) p.publish('scan-failed', `scan-failed.${i}`);
+    assert.equal(total(p, 'dropped'), 2);
+    assert.equal(p.stats().queueDepth, 4);
+    release();
+    await until(() => p.stats().queueDepth === 0);
+    // Every event is counted once: sent or dropped. A retry that comes back
+    // to a full queue is the oldest, so it is the one dropped.
+    assert.deepEqual(calls, ['scan-failed.0', 'scan-failed.3', 'scan-failed.4', 'scan-failed.5']);
+    assert.equal(total(p, 'retrying'), status === 200 ? 0 : 1);
+    assert.equal(total(p, 'delivered'), status === 200 ? 4 : 3);
+    assert.equal(total(p, 'dropped'), status === 200 ? 2 : 3);
+    p.stop();
+  }
+});
+
 test('publishing returns at once while LCARS hangs', () => {
   const p = createPublisher({ env, fetchImpl: () => new Promise(() => {}), ...quiet });
   const t0 = performance.now();

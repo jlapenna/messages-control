@@ -55,6 +55,9 @@ export function createPublisher({
   const counts = new Map(); // "kind outcome" -> n
   const count = (kind, outcome) => counts.set(`${kind} ${outcome}`, (counts.get(`${kind} ${outcome}`) ?? 0) + 1);
   const queue = [];
+  // The event being sent is out of the queue, so an overflow while LCARS
+  // answers drops a waiting event and never the one on the wire.
+  let inflight = null;
   const pending = new Map(); // kind -> { n, timer }
   let timer = null;
   let sending = false;
@@ -71,7 +74,7 @@ export function createPublisher({
       return false;
     }
     // The same event noticed twice while it waits is still one event.
-    if (queue.some((e) => e.id === id)) return true;
+    if (inflight?.id === id || queue.some((e) => e.id === id)) return true;
     const body = Buffer.from(JSON.stringify({ id: String(id), kind, occurredAt: new Date(occurredAt).toISOString() }));
     if (body.length > MAX_BODY_BYTES) return false;
     queue.push({ id, kind, body, queuedAt: now(), attempts: 0 });
@@ -115,22 +118,30 @@ export function createPublisher({
     let wait = 0;
     try {
       while (queue.length && !stopped) {
-        const event = queue[0];
+        const event = queue.shift();
         if (now() - event.queuedAt > maxAgeMs) {
-          queue.shift();
           count(event.kind, 'dropped');
           continue;
         }
-        const answer = await send(event);
+        inflight = event;
+        let answer;
+        try {
+          answer = await send(event);
+        } finally {
+          inflight = null;
+        }
         if (answer.done) {
-          queue.shift();
           count(event.kind, answer.outcome);
           continue;
         }
-        // LCARS is not answering: the whole queue waits, in order.
+        // LCARS is not answering: the event goes back to the front and the
+        // whole queue waits, in order. If the queue filled up meanwhile, it
+        // is the oldest and is the one dropped.
         event.attempts++;
         count(event.kind, 'retrying');
         failingSince ??= now();
+        if (queue.length >= maxQueue) count(event.kind, 'dropped');
+        else queue.unshift(event);
         wait = Math.min(MAX_BACKOFF_MS, Math.max(answer.retryAfterMs ?? 0, backoffMs * 2 ** Math.min(event.attempts - 1, 10)));
         break;
       }
@@ -175,7 +186,7 @@ export function createPublisher({
 
   // Counts since the process started and how many events wait, for /metrics.
   const stats = () => ({
-    queueDepth: queue.length,
+    queueDepth: queue.length + (inflight ? 1 : 0),
     counts: [...counts].map(([key, value]) => {
       const [kind, outcome] = key.split(' ');
       return { kind, outcome, value };
