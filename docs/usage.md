@@ -206,7 +206,8 @@ container, and firewall the port to that proxy.
   caches of the account), `write` (only the service's own stored state),
   `act` (acts toward a person or the Google Messages account: sending,
   opening a conversation, which marks it read, blocking, deleting,
-  archiving, undoing, scanning, posting the digest) or `physical` (nothing
+  archiving, undoing, scanning, reloading the page, which scans again,
+  posting the digest) or `physical` (nothing
   here). The class is documentation; no call is refused by class.
   `test/openapi.test.js` holds the file to the router's route table, so a
   new route needs its entry in both.

@@ -46,9 +46,10 @@ def main():
     if args.body == "-":
         args.body = sys.stdin.read()
     route = urlsplit(args.route)
-    if (route.scheme or route.netloc or route.fragment or "%" in args.route or "\\" in route.path
+    if (route.scheme or route.netloc or route.fragment or "%" in route.path or "\\" in route.path
             or any(ord(c) <= 32 or ord(c) >= 127 for c in args.route)):
-        parser.error("route must be a plain /api/ path without percent-escapes (write spaces in a query as +)")
+        parser.error("route must be a plain ASCII /api/ path without percent-escapes; in a query, write spaces "
+                     "as + and percent-encode other characters")
     method = "POST" if args.body is not None else "GET"
     reads = {"/api/openapi.json", "/api/status", "/api/events", "/api/review", "/api/policies", "/api/verdicts",
              "/api/messages", "/api/messages/stream", "/api/threads"}

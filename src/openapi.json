@@ -3,7 +3,7 @@
   "info": {
     "title": "Messages Control API",
     "version": "1",
-    "description": "The watcher's HTTP API under /api/. Every operation carries `x-side-effect`, the highest class the call can reach, in this order: `read` leaves durable state unchanged apart from caches of upstream data (the recorded message log, a reload of the page); `write` changes only the service's own stored state; `act` acts as the account owner toward another person or the Google Messages account (send a text, mark a conversation read, block, delete, archive, post to a notification channel); `physical` moves or consumes something in the real world. No route here is `write` or `physical` on its own: the one request that only changes the service's stored state, `keep` on /api/act, shares a route with account actions, so the route is `act`. The class is documentation: the service does not refuse a call by class. `/healthz`, `/metrics` and the dashboard at `/` are outside /api/ and not listed."
+    "description": "The watcher's HTTP API under /api/. Every operation carries `x-side-effect`, the highest class the call can reach, in this order: `read` leaves durable state unchanged apart from caches of upstream data (the recorded message log); `write` changes only the service's own stored state; `act` acts as the account owner toward another person or the Google Messages account (send a text, mark a conversation read, block, delete, archive, post to a notification channel); `physical` moves or consumes something in the real world. No route here is `write` or `physical` on its own: the one request that only changes the service's stored state, `keep` on /api/act, shares a route with account actions, so the route is `act`. The class is documentation: the service does not refuse a call by class. `/healthz`, `/metrics` and the dashboard at `/` are outside /api/ and not listed."
   },
   "security": [
     {
@@ -911,8 +911,8 @@
     "/api/refresh": {
       "post": {
         "summary": "Reload the Messages page now",
-        "x-side-effect": "read",
-        "description": "A fetch-only sync, so `read`: the watcher's browser reloads the conversation list and records what it shows in the service's message log, a cache of what the account holds, so /api/messages is current. No conversation is opened, nothing is marked read and nothing in the account changes. Waits for a running scan, read or send first.",
+        "x-side-effect": "act",
+        "description": "Reloads the conversation list in the watcher's browser and records what it shows, so /api/messages is current. The reload itself only refreshes the service's view of the account, but the reloaded page starts the watcher's automatic scan again: a thread the reload reveals can be classified and blocked, deleted or archived by the rules in force, and a picture thread can be opened, which marks it read and can send an RCS read receipt, even in dry run. Classed `act` for that, the highest class the call can reach. Waits for a running scan, read or send first.",
         "responses": {
           "200": {
             "description": "`{ok: true, page}` once the reloaded list is recorded.",

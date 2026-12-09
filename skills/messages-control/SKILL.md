@@ -46,9 +46,9 @@ Each operation carries `x-side-effect`, the highest class the call can reach:
 
 | Class | Meaning | Routes |
 | --- | --- | --- |
-| `read` | Leaves durable state unchanged apart from the service's caches of the account | `GET /api/openapi.json`, `/api/status`, `/api/events`, `/api/events/ID`, `/api/review`, `/api/policies`, `/api/verdicts`, `/api/messages`, `/api/messages/stream`, `/api/threads`; `POST /api/refresh` (reloads the watcher's page) |
+| `read` | Leaves durable state unchanged apart from the service's caches of the account | `GET /api/openapi.json`, `/api/status`, `/api/events`, `/api/events/ID`, `/api/review`, `/api/policies`, `/api/verdicts`, `/api/messages`, `/api/messages/stream`, `/api/threads` |
 | `write` | Changes only the service's own stored state | none on its own; `keep` on `/api/act` is this kind, on an `act` route |
-| `act` | Acts as Joe toward a person or the Google Messages account | `GET /api/threads/ID/messages` (marks the conversation read, can send an RCS read receipt), `POST /api/send`, `POST /api/act`, `POST /api/undo`, `POST /api/scan`, `POST /api/digest` |
+| `act` | Acts as Joe toward a person or the Google Messages account | `GET /api/threads/ID/messages` (marks the conversation read, can send an RCS read receipt), `POST /api/send`, `POST /api/act`, `POST /api/undo`, `POST /api/scan`, `POST /api/digest`, `POST /api/refresh` (the reloaded page scans again, so the rules can act on what it reveals) |
 | `physical` | Moves or consumes something in the real world | none |
 
 A `read` route needs no more than a question about messages or filtering.
@@ -72,9 +72,11 @@ python3 ~/.agents/skills/messages-control/scripts/api.py /api/review
 ```
 
 Caddy checks the exact bearer itself and passes it only for a plain `/api/`
-path (letters, digits, `/`, `_`, `-`, no percent-escape) with any query; any
-other bearer request gets 401. Write spaces in a query as `+`
-(`/api/threads?q=Jane+Doe`). A 401 on a plain route is a token problem: run
+path (letters, digits, `/`, `_`, `-`, no percent-escape; `/api/openapi.json`
+is the one dotted path) with any query; any other bearer request gets 401.
+In a query, write spaces as `+` and percent-encode anything else outside
+plain ASCII, such as an accented name (`/api/threads?q=Jane+Doe`,
+`/api/threads?q=Jos%C3%A9`). A 401 on a plain route is a token problem: run
 `~/.agents/skills/personal-services/scripts/check-tokens` and report it; do
 not look for another credential.
 

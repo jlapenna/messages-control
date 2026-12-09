@@ -43,7 +43,7 @@ test('every operation has a side-effect class and says what it changes', () => {
 
 test('routes that reach a person or the Messages account are not classed read', () => {
   const cls = (key) => operations(file).find((o) => o.key === key)?.operation['x-side-effect'];
-  for (const key of ['POST /api/send', 'POST /api/act', 'POST /api/undo', 'POST /api/scan', 'POST /api/digest', 'GET /api/threads/{id}/messages']) {
+  for (const key of ['POST /api/send', 'POST /api/act', 'POST /api/undo', 'POST /api/scan', 'POST /api/digest', 'POST /api/refresh', 'GET /api/threads/{id}/messages']) {
     assert.equal(cls(key), 'act', key);
   }
 });
