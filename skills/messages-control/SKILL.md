@@ -15,24 +15,26 @@ watcher or browser against its paired profile.
 
 ## Quick commands
 
-Run these directly for the matching request; no discovery needed. `API` means
-`python3 ~/.agents/skills/messages-control/scripts/api.py`.
+Run these directly for the matching request; no discovery needed. `MC` means
+`pservice call messages-control` (the personal-services client, `pservice`;
+the `personal-services` skill describes it). Operation ids are the method and
+path: `post_scan` is `POST /api/scan`.
 
 | Request | Command |
 | --- | --- |
-| "spam scan", "otp/notification cleanup", "scan now" | `API /api/scan --body '{}'` |
-| "notifications now", "send the digest" | `API /api/digest --body '{}'` (`{"since":"7d"}` for a longer window) |
-| "how's it doing", health | `API /api/status` |
-| "what routes are there", a route's class or shape | `API /api/openapi.json` |
-| "any new texts?", "did X reply?" | `API '/api/messages?since=MS_EPOCH&direction=in'` |
-| "wait for X to reply" | `API '/api/messages/stream?thread=ID&direction=in' --max-events 1 --max-seconds 600` |
-| "read my conversation with X" | find the id with `/api/threads?q=X`, then `/api/threads/ID/messages` |
+| "spam scan", "otp/notification cleanup", "scan now" | `MC post_scan --body '{}' --confirm act` |
+| "notifications now", "send the digest" | `MC post_digest --body '{}' --confirm act` (`{"since":"7d"}` for a longer window) |
+| "how's it doing", health | `pservice status messages-control` |
+| "what routes are there", a route's class or shape | `pservice ops messages-control`, `pservice help messages-control OPERATION` |
+| "any new texts?", "did X reply?" | `MC get_messages -p since=MS_EPOCH -p direction=in` |
+| "wait for X to reply" | `MC get_messages_stream -p thread=ID -p direction=in --max-events 1 --max-seconds 600` |
+| "read my conversation with X" | find the id with `MC get_threads -p q=X`, then `MC get_threads_id_messages -p id=ID --confirm act` |
 | "text X …" (explicit request) | see [Send a text](#send-a-text) |
 
 Joe's watcher runs in `full` mode, so every scan also
 archives one-time codes older than 6 h and notices older than 24 h; undo an
-archive by event ID. A scan can outlast the helper's timeout: check
-`/api/events` before retrying. The watcher also sends the digest itself every
+archive by event ID. A scan can outlast `pservice`'s 30 s timeout (`--timeout S`
+raises it): check `/api/events` before retrying. The watcher also sends the digest itself every
 day at 08:00 Pacific to Slack #messages-control; `/api/digest` (`act`: it
 posts a message) sends one now to the same channel and answers
 `{ok, delivered, total}`. `/api/scan` is `act` too.
@@ -40,8 +42,9 @@ posts a message) sends one now to the same channel and answers
 ## Routes and what they touch
 
 `GET /api/openapi.json` is the route list: an OpenAPI document served by the
-running build, with every `/api/` route, its parameters and answers. Read it
-instead of guessing a route, and trust it over this page when they differ.
+running build, with every `/api/` route, its parameters and answers
+(`pservice ops messages-control` lists it). Read it instead of guessing a
+route, and trust it over this page when they differ.
 Each operation carries `x-side-effect`, the highest class the call can reach:
 
 | Class | Meaning | Routes |
@@ -53,32 +56,31 @@ Each operation carries `x-side-effect`, the highest class the call can reach:
 
 A `read` route needs no more than a question about messages or filtering.
 An `act` route needs Joe to have asked for that effect in this conversation;
-the sections below give the rule for each. The class is documentation: the
-service does not refuse a call by class, so the check is yours. A GET is not
-proof of `read`: opening a conversation is `act`.
+the sections below give the rule for each. The service does not refuse a
+call by class; `pservice` runs an `act` operation only with `--confirm act`,
+which you add only when that rule is met. A GET is not proof of `read`:
+opening a conversation is `act`.
 
 ## Connect to the existing app
 
-[scripts/api.py](scripts/api.py) makes the authenticated requests. It reads
-the bearer token inside the process from `MESSAGES_CONTROL_API_TOKEN`, else
+`pservice` makes the authenticated requests. It reads the bearer token inside
+the process from `MESSAGES_CONTROL_API_TOKEN`, else
 `secrets get MESSAGES_CONTROL_API_TOKEN` (secrets-cli skill); the token never
-goes on a command line or into output. The origin is fixed, so the token is
-never sent anywhere else, and redirects are refused.
+goes on a command line or into output. It sends the token only to the
+registry's origin for this service and refuses redirects.
 
 ```sh
-python3 ~/.agents/skills/messages-control/scripts/api.py /api/status
-python3 ~/.agents/skills/messages-control/scripts/api.py '/api/events?limit=20'
-python3 ~/.agents/skills/messages-control/scripts/api.py /api/review
+pservice status messages-control
+pservice call messages-control get_events -p limit=20
+pservice call messages-control get_review
 ```
 
 Caddy checks the exact bearer itself and passes it only for a plain `/api/`
 path (letters, digits, `/`, `_`, `-`, no percent-escape; `/api/openapi.json`
 is the one dotted path) with any query; any other bearer request gets 401.
-In a query, write spaces as `+` and percent-encode anything else outside
-plain ASCII, such as an accented name (`/api/threads?q=Jane+Doe`,
-`/api/threads?q=Jos%C3%A9`). A 401 on a plain route is a token problem: run
-`~/.agents/skills/personal-services/scripts/check-tokens` and report it; do
-not look for another credential.
+Give query values plainly (`-p q='Jane Doe'`, `-p q=José`); `pservice`
+encodes them. A 401 on a plain route is a token problem: run
+`pservice tokens` and report it; do not look for another credential.
 
 For a rendered dashboard journey, load `browser-skills` before browser use.
 Do not paste tokens into chat or include credentials in screenshots.
@@ -128,8 +130,8 @@ own marker. Messages already in
 the inbox when the watcher first ran are not recorded; read the conversation
 for those.
 
-**Waiting for a reply.** `/api/messages/stream` is server-sent events; the
-helper prints each message as one JSON line and needs a bound:
+**Waiting for a reply.** `/api/messages/stream` is server-sent events;
+`pservice` prints each message as one JSON line and needs a bound:
 `--max-events N` and/or `--max-seconds S`. Filter with `thread=ID` and
 `direction=in`. Pass `after=<last id seen>` to pick up anything that arrived
 between calls.
@@ -160,7 +162,7 @@ Joe, not authority to send. Never send while summarizing, triaging or testing.
 
    ```sh
    printf '%s' '{"thread":"THREAD_ID","text":"On my way"}' |
-     python3 ~/.agents/skills/messages-control/scripts/api.py /api/send --body -
+     pservice call messages-control post_send --body - --confirm act
    # or {"to":"PHONE_NUMBER","text":"..."} for a phone number
    ```
 
@@ -192,11 +194,11 @@ lcars watch hook:messages --kinds pairing-lost,pairing-restored,scan-failed
 
 | Kind | Meaning | Then read |
 | --- | --- | --- |
-| `text-received` | New incoming texts were recorded (one notice for all found in one look at the list) | `API '/api/messages?direction=in&after=LAST_ID_SEEN'` |
-| `review-queued` | A scan held threads for review | `API /api/review` |
-| `pairing-lost` | The phone pairing lapsed; sent once | `API /api/status`; repair needs Joe's phone |
-| `pairing-restored` | The pairing is back | `API /api/status` |
-| `scan-failed` | A scan failed after one that had not | `API /api/status`, then `/api/events` |
+| `text-received` | New incoming texts were recorded (one notice for all found in one look at the list) | `MC get_messages -p direction=in -p after=LAST_ID_SEEN` |
+| `review-queued` | A scan held threads for review | `MC get_review` |
+| `pairing-lost` | The phone pairing lapsed; sent once | `pservice status messages-control`; repair needs Joe's phone |
+| `pairing-restored` | The pairing is back | `pservice status messages-control` |
+| `scan-failed` | A scan failed after one that had not | `pservice status messages-control`, then `MC get_events` |
 
 A notice carries no content and no object: never a sender, a number, a thread
 or text. It only says that something happened; read what through the API.
@@ -219,11 +221,11 @@ reversing an action; tell the user when its original preview is unavailable.
 
 ```sh
 # Examples: replace IDs with the selected thread/event; run only for an authorized action.
-python3 ~/.agents/skills/messages-control/scripts/api.py /api/act --body '{"id":"THREAD_ID","action":"keep"}'
-python3 ~/.agents/skills/messages-control/scripts/api.py /api/undo --body '{"event":123}'
+pservice call messages-control post_act --body '{"id":"THREAD_ID","action":"keep"}' --confirm act
+pservice call messages-control post_undo --body '{"event":123}' --confirm act
 ```
 
-`--body` makes a POST. `/api/act` and `/api/undo` are `act`: they block,
+`/api/act` and `/api/undo` are `act`: they block,
 delete, archive, unblock or unarchive in the Google Messages account.
 `/api/act` accepts `keep`, `block`, `trash`, `archive` and
 uses the watcher's current `dryRun` setting. Verify `/api/status` and the
@@ -233,7 +235,8 @@ the reversal even when the watcher is in dry run. Trash has no undo in Google
 Messages for web. A successful keep prevents automatic rules from acting on
 that thread again.
 
-For an authorized scan, POST `/api/scan` (`act`) with the requested scope only:
+For an authorized scan, POST `/api/scan` (`MC post_scan --confirm act`) with
+the requested scope only:
 `includeSeen` reprocesses the top threads; `checkPictures` opens pending picture
 threads; `trashSpam` acts on cached spam; `processAll` processes history.
 Do not turn all options on as a default. Dry run prevents blocking and deletion,
@@ -250,8 +253,8 @@ have happened. Report the outcome actually observed.
 - **Health.** `/api/status` reports `state` (`ok`, `degraded` or
   `reauth_required` when the phone pairing has lapsed), `reason`, `alive`,
   `paired`, the last scan, the last digest and classifier counters. `ok` is
-  false in any state but `ok`, and `api.py` then exits 1 after printing the
-  answer. The
+  false in any state but `ok`, and `pservice status` then exits 1 after
+  printing the answer. The
   [Messages Control dashboard](https://grafana.lan.jlapenna.net/d/messages-control)
   and Laforge's container logs in Loki hold history and logs;
   Alertmanager pages for a lost pairing, a down watcher or classifier failures.
