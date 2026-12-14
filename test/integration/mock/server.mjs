@@ -72,7 +72,11 @@ export async function startMock({ threads = [], port = 0 } = {}) {
       state.blocked = state.blocked.filter((r) => r.id !== t.id);
       state.archived = state.archived.filter((r) => r.id !== t.id);
     }
-    if (a.action === 'send') arrive(t.id, a.text, { outgoing: true });
+    if (a.action === 'send') {
+      const at = new Date().toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short' });
+      arrive(t.id, a.text, { outgoing: true });
+      Object.assign(t.messages.at(-1), { at }, t.sendResult);
+    }
   }
   // A text arriving (or sent from the phone): the thread moves to the top
   // with the new preview, as the phone pushes it to the page.

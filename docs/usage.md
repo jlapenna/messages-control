@@ -347,8 +347,11 @@ watcher is down are recorded when it comes back.
   goes to the listed conversation whose name is that number, else through
   "Start chat", which opens the existing conversation with a saved contact
   who has it, or a new one. Answers `{ok, sent: {id, name, started, text},
-  row}` once the page shows the message as sent; the send is in the
-  activity log, and the watcher records it as an outgoing message. Dry run
+  row}` when the open conversation shows an additional outgoing message
+  with the exact text, a fresh “Sent on” timestamp and no pending, failed
+  or unknown status. Recipient delivery remains unverified.
+  An unconfirmed attempt returns 409 without a sent activity entry or an
+  automatic retry. The watcher separately records changed previews. Dry run
   does not apply: the request is the authorization, so keep the token
   private. 400 for a bad request, 404 for an unknown thread, 409 otherwise
   (busy page, or the message did not show as sent; check the conversation

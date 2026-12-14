@@ -514,10 +514,11 @@
   // End-to-end encrypted." or "You said: … Sent on … Delivered." (real page,
   // 2026-10). The text itself is read from the bubble, not the label.
   const LABEL_TIME_RE = /\b(Received|Sent) on ([A-Z][a-z]+ \d{1,2}, \d{4}) at (\d{1,2}:\d{2}\s?[AP]M)\b/;
+  const LABEL_TAIL_RE = new RegExp(`^.*${LABEL_TIME_RE.source}(.*)$`, 's');
   function parseMessageLabel(label) {
     if (!label) return {};
     // The last match: the message text itself may contain "Sent on …".
-    const tail = label.match(new RegExp(`^.*${LABEL_TIME_RE.source}(.*)$`, 's'));
+    const tail = label.match(LABEL_TAIL_RE);
     const sender = /^(.+?) (said|sent)\b/.exec(label)?.[1] ?? null;
     const time = tail ? Date.parse(`${tail[2]} ${tail[3]}`) : NaN;
     const rest = tail?.[4] ?? '';
@@ -529,6 +530,14 @@
     };
   }
 
+  function messageLabel(w) {
+    return [w, ...w.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')).find((l) => l && LABEL_TIME_RE.test(l));
+  }
+
+  function messageText(w) {
+    return [...w.querySelectorAll('mws-text-message-part')].map((p) => p.innerText.trim()).filter(Boolean).join('\n');
+  }
+
   // Every rendered message of a thread, oldest first: who sent it, the text,
   // how many pictures, when, delivery status and encryption, plus how the
   // conversation is carried. Opening the thread marks it read (and sends an
@@ -536,13 +545,12 @@
   async function readMessages(id, { limit = 50 } = {}) {
     return withOpenThread(id, async (list, thread) => {
       const messages = [...list.querySelectorAll('mws-message-wrapper')].map((w) => {
-        const labelled = [w, ...w.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')).find((l) => l && LABEL_TIME_RE.test(l));
-        const meta = parseMessageLabel(labelled);
+        const meta = parseMessageLabel(messageLabel(w));
         const outgoing = w.getAttribute('is-outgoing') === 'true' || w.classList.contains('outgoing');
         return {
           direction: outgoing ? 'out' : 'in',
           sender: outgoing ? 'You' : meta.sender ?? thread.name,
-          text: [...w.querySelectorAll('mws-text-message-part')].map((p) => p.innerText.trim()).filter(Boolean).join('\n'),
+          text: messageText(w),
           images: w.querySelectorAll('[data-e2e-message-image] img').length,
           time: meta.time ?? null,
           status: meta.status ?? null,
@@ -587,13 +595,31 @@
   // Types a text into the open conversation's compose box (a contenteditable;
   // execCommand fires the input events Angular listens for), presses Send,
   // and waits for the message to show as sent.
-  async function sendInOpenThread(text) {
+  async function sendInOpenThread(id, text) {
     const box = await waitFor(() => [...document.querySelectorAll('[data-e2e-message-input-box], textarea[placeholder*="message" i]')].find(visible), 8000);
     if (!box) throw new Error('Compose box not found');
-    // Outgoing messages carry is-outgoing="true" on their wrapper.
-    const outgoing = () =>
-      [...(document.querySelector(MESSAGES_SELECTOR)?.querySelectorAll('mws-message-wrapper[is-outgoing="true"]') ?? [])].filter((w) => w.innerText.includes(text)).length;
-    const before = outgoing();
+    if (!isOpen(id)) throw new Error('Conversation changed before sending');
+    // History can render during typing. Only compare exact outgoing texts
+    // stamped in this attempt's minute or later, including across a rerender.
+    const started = Math.floor(Date.now() / 60000) * 60000;
+    const matches = () => {
+      const list = document.querySelector(MESSAGES_SELECTOR);
+      const rows = list?.querySelectorAll('mws-message-wrapper[is-outgoing="true"]') ?? [];
+      const results = [];
+      for (const row of rows) {
+        if (messageText(row) !== text.trim()) continue;
+        const label = messageLabel(row);
+        const meta = parseMessageLabel(label);
+        if (!meta.time || meta.time < started || meta.time > Date.now()) continue;
+        const tail = label.match(LABEL_TAIL_RE);
+        if (tail?.[1] !== 'Sent') continue;
+        // SMS may have only "Sent on …". Unknown suffixes are inconclusive.
+        const confirmed = /^[.\s]*(?:(?:Sent|Delivered|Read|End-to-end encrypted)[.\s]*)*$/i.test(tail[4]);
+        results.push(confirmed ? 'sent' : meta.status ?? 'unknown');
+      }
+      return results;
+    };
+    const before = matches().length;
     if (globalThis.MessagesControlStandalone && globalThis.__mcSend) {
       // The page only sends on trusted input events: the Node side types
       // and clicks with a real keyboard and mouse.
@@ -622,7 +648,21 @@
       if (!send) throw new Error('Send button not found or disabled');
       send.click();
     }
-    if (!(await waitFor(() => outgoing() > before, 10000))) throw new Error('Message did not show as sent');
+    // A newly drawn bubble can still switch to Sending or Failed.
+    let sentSince = null;
+    const confirmed = await waitFor(() => {
+      if (!isOpen(id)) throw new Error('Conversation changed during send, outcome unknown');
+      const current = matches();
+      const status = current.length > before ? current.at(-1) : null;
+      if (status === 'failed') throw new Error('Google Messages reported send failure');
+      if (status !== 'sent') {
+        sentSince = null;
+        return false;
+      }
+      sentSince ??= Date.now();
+      return Date.now() - sentSince >= 500;
+    }, 10000);
+    if (!confirmed) throw new Error('Send unconfirmed, check the conversation before retrying');
   }
 
   // Sends a text in a thread: open it, send, go back. Used for the opt-in
@@ -634,7 +674,7 @@
     try {
       realClick(thread.link);
       if (!(await waitFor(() => isOpen(id), 5000))) throw new Error(`Could not open thread ${id}`);
-      await sendInOpenThread(text);
+      await sendInOpenThread(id, text);
       return true;
     } finally {
       await returnTo(previous);
@@ -680,7 +720,7 @@
       if (!r?.ok) throw new Error(r?.error ?? 'picking the number failed');
       const id = await waitFor(() => threadId(location.pathname), 10000);
       if (!id) throw new Error(`No conversation with ${to} opened`);
-      await sendInOpenThread(text);
+      await sendInOpenThread(id, text);
       return { id, name: findThread(id)?.name ?? to, started: true };
     } finally {
       await returnTo(previous);
