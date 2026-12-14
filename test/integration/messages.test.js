@@ -189,6 +189,21 @@ test('a text sent to a thread goes out and comes back as an outgoing message', a
   assert.deepEqual([byNumber.sent?.id, byNumber.sent?.started], ['t-friend', false], JSON.stringify(byNumber));
 });
 
+test('late history, pending and failed bubbles never confirm a send or trigger a retry', async () => {
+  const thread = mock.state().threads.find((t) => t.id === 't-friend');
+  for (const result of [{ at: 'October 30, 2020 at 1:00 PM', status: 'Delivered' }, { status: 'Sending' }, { status: 'Failed' }]) {
+    const text = `test ${result.status}`;
+    thread.sendResult = result;
+    const res = await post('/api/send', { thread: thread.id, text });
+    delete thread.sendResult;
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).ok, false);
+    assert.equal(mock.actions().filter((a) => a.action === 'send' && a.text === text).length, 1);
+    const events = await (await api('/api/events')).json();
+    assert.ok(!events.some((e) => e.label === 'sent' && e.outcome.includes(text)));
+  }
+});
+
 test('sends that arrive together go out one at a time, each to its own thread', async () => {
   const [a, b] = await Promise.all([
     post('/api/send', { thread: 't-friend', text: 'first of two' }).then((r) => r.json()),
