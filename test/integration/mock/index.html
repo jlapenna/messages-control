@@ -31,7 +31,6 @@
 <div>
   <button aria-label="Main menu" id="main-menu">☰</button>
   <a href="/web/conversations/new" id="start-chat">Start chat</a>
-  <mws-conversations-list id="list"></mws-conversations-list>
   <button class="load-more hidden" id="load-more">Load more conversations</button>
 </div>
 <main id="main"></main>
@@ -55,6 +54,7 @@
 
   function renderList() {
     const list = $('#list');
+    if (!list) return;
     list.innerHTML = '';
     const visible = state.threads.filter((t) => !t.gone);
     for (const t of visible.slice(0, shown)) {
@@ -289,6 +289,11 @@
     .then((r) => r.json())
     .then((s) => {
       state = s;
+      // Like the real page, the list is drawn only once the first rows are in,
+      // after the load event.
+      const list = document.createElement('mws-conversations-list');
+      list.id = 'list';
+      $('#load-more').before(list);
       render();
       // Cached rows first; what the phone sends follows.
       if (s.stale)

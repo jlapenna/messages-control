@@ -28,6 +28,8 @@ export async function startMock({ threads = [], port = 0 } = {}) {
   // phone sends (cachedFirst).
   let cachedFirst = false;
   let cached = null;
+  // How long a page load waits for its first rows (firstDelay).
+  let firstDelay = 0;
   // Lines for the page's own client log, as Google's page writes them.
   const clientLog = [];
   const llm = [];
@@ -97,6 +99,7 @@ export async function startMock({ threads = [], port = 0 } = {}) {
     if (url.pathname === '/__state') {
       // A page load asks with ?first: with cachedFirst it gets what the
       // page last had, marked stale, and asks again for the rest.
+      if (firstDelay && url.searchParams.has('first')) await new Promise((r) => setTimeout(r, firstDelay));
       const stale = cachedFirst && url.searchParams.has('first') && cached;
       if (!stale) cached = structuredClone(state);
       return json(res, 200, stale ? { ...cached, stale: true } : state);
@@ -138,6 +141,9 @@ export async function startMock({ threads = [], port = 0 } = {}) {
     arrive,
     cachedFirst: (on) => {
       cachedFirst = on;
+    },
+    firstDelay: (ms) => {
+      firstDelay = ms;
     },
     clientLogs: (line) => clientLog.push(line),
     reset(next = threads) {

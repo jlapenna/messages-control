@@ -826,7 +826,10 @@ async function main() {
   digestScheduler = startDigestScheduler({ db, settings, notify: sendNotification });
   console.log(`Watching Messages (mode ${settings.mode}, ${settings.dryRun ? 'dry run' : 'LIVE'}; spam → ${settings.spamAction}, marketing → trash).`);
   let mending = false;
-  async function mend() {
+  // `loaded`: called for a page load, which fires before Messages has drawn
+  // the conversation list or the pairing screen. Wait for one of them so the
+  // watcher is back right away, not at the next 30 s turn.
+  async function mend({ loaded = false } = {}) {
     if (mending || exiting) return;
     mending = true;
     try {
@@ -834,7 +837,7 @@ async function main() {
         page.evaluate(() => 1),
         new Promise((_, reject) => setTimeout(() => reject(new Error('page not answering: browser hung or closed')), 20000)),
       ]);
-      const state = await pairingState(page);
+      const state = loaded ? await waitForState(page, 30000) : await pairingState(page);
       if (state === 'unpaired') {
         await ensurePaired();
         await inject();
@@ -856,7 +859,7 @@ async function main() {
       mending = false;
     }
   }
-  page.on('load', mend);
+  page.on('load', () => mend({ loaded: true }));
   // A pairing revoked elsewhere (the phone, another device) doesn't move a
   // page that is already open, and Google's push of new texts can stop
   // without a sign: only a load shows either. Reload once the page is older
