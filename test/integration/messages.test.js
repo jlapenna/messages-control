@@ -319,6 +319,18 @@ test('a text whose push never reached the page is in the log as soon as a refres
   assert.equal(after.push, page.found.push + 1, 'a text pushed to a settled page is not counted as missed');
 });
 
+test('the watcher is back on a reloaded page as soon as the list is drawn, not at the next 30 s check', async (t) => {
+  // The load event fires before the list exists; the watcher waits for it (#209).
+  mock.firstDelay(3000);
+  t.after(() => mock.firstDelay(0));
+  const started = Date.now();
+  const res = await post('/api/refresh', {});
+  assert.equal(res.status, 200, await res.clone().text());
+  const took = Date.now() - started;
+  assert.equal((await (await api('/api/status')).json()).ok, true, 'the watcher is back on the reloaded page');
+  assert.ok(took < 12000, `the refresh answered ${took} ms after it was asked for`);
+});
+
 test('a missed text that shows only after the cached rows is still counted as found by the reload', async (t) => {
   mock.cachedFirst(true);
   t.after(() => mock.cachedFirst(false));
