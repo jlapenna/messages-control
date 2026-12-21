@@ -1,5 +1,5 @@
 # Managed by Copier.
-_commit: v1.0.21
+_commit: v1.0.22
 _src_path: https://github.com/jlapenna/service-template.git
 check_runner: ubuntu-latest
 ci_workflow: CI
