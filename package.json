@@ -47,14 +47,14 @@
     "LICENSE"
   ],
   "devDependencies": {
-    "@jlapenna/repo-tools": "github:jlapenna/repo-tools#v5.0.1",
+    "@jlapenna/repo-tools": "github:jlapenna/repo-tools#v5.2.0",
     "husky": "^9.1.7"
   },
   "overrides": {
     "nx": {
       ".": "24.1.1",
       "undici": "7.30.5",
-      "minimatch": "11.0.13"
+      "minimatch": "11.0.19"
     },
     "minimatch@>=7.0.0 <11.0.10": "11.0.10"
   }

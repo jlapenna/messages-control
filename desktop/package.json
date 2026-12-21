@@ -9,7 +9,7 @@
     "dist": "electron-builder --dir"
   },
   "devDependencies": {
-    "electron": "45.8.1",
+    "electron": "45.8.2",
     "electron-builder": "26.18.0"
   },
   "build": {
@@ -37,7 +37,7 @@
   "author": "Joe LaPenna",
   "overrides": {
     "@electron/get@^3.0.0": {
-      "global-agent": "4.1.10"
+      "global-agent": "4.1.11"
     },
     "minimatch@>=7.0.0 <11.0.10": "11.0.10"
   }
