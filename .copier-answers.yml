@@ -1,11 +1,6 @@
 # Managed by Copier.
-_commit: v1.0.19
+_commit: v1.0.21
 _src_path: https://github.com/jlapenna/service-template.git
-automerge_workflows:
-- Image
-- CI
-- validate
-- gitleaks
 check_runner: ubuntu-latest
 ci_workflow: CI
 confirm_dispatch: true
