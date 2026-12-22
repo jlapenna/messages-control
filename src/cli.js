@@ -90,8 +90,9 @@ Options
 
 Config: ${CONFIG_FILE} (keys as in settings.js; the API key lives there,
 owner-only) or MESSAGES_CONTROL_API_KEY in the environment.
-While running, http://127.0.0.1:7373/ serves /healthz and /metrics
-(Prometheus) openly and the dashboard + /api/* behind api.token.
+While running, http://127.0.0.1:7373/ serves the dashboard, /api/* behind
+api.token, and /healthz and /metrics (Prometheus): those two skip the token
+only for a loopback caller that names a loopback Host.
 "notify" in the config: { "telegram": { "token", "chatId" }, "command": "...",
 "events": [...] } — actions, pairing approvals and digests go there.
 Exit codes: ${EXIT_UNPAIRED} = not paired (run pair --headed).

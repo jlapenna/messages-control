@@ -83,13 +83,15 @@ npm audit --prefix desktop
 GITLEAKS_BIN=/path/to/gitleaks ./tools/scan-secrets.sh
 ```
 
-The required `gitleaks` check uses pinned Gitleaks 8.18.2, verifies its download
+The required `gitleaks` check uses the Gitleaks version pinned in
+[gitleaks.yml](.github/workflows/gitleaks.yml), verifies its download
 checksum, and scans all available Git history. It does not require an Action
 license secret. A local scanner on PATH can be used without `GITLEAKS_BIN`.
 
 Dependency overrides in `package.json` and `desktop/package.json` address
-upstream transitive advisories (currently `undici` and `minimatch` in the root
-package, and `global-agent` and `minimatch` in `desktop`). Remove each override
+upstream transitive advisories (currently `nx`, with `undici` and `minimatch`
+beneath it, and a `minimatch` range in the root package, and `global-agent`
+and `minimatch` in `desktop`). Remove each override
 when the upstream dependency resolves a safe version; verify the desktop proxy
 fixture when changing its downloader dependencies.
 
@@ -105,6 +107,9 @@ fixture when changing its downloader dependencies.
 - `client-log.js`: standalone only. Passes the Messages page's own
   connection log to the runner; `src/page-client.js` turns it into a
   connection state and a reason to reload.
+- `endpoint-permission.js`: the extension's host permission for the
+  configured classifier endpoint (`options.js` requests it on Save,
+  `background.js` checks it before classifying).
 - `message-events.js`: standalone only. Reports new messages in the list as
   events and answers the API's thread queries and sends.
 - `src/page-shim.js`: the slice of `chrome.*` those two use, backed by Node;
@@ -116,9 +121,13 @@ fixture when changing its downloader dependencies.
   `src/refresh.js`: the page reload (backstop timer, connection trigger, on
   request) and its freshness report.
   `src/browser.js`: the persistent Chromium profile. `src/config.js`: modes
-  and the config file.
+  and the config file. `src/version.js`: the source commit (from the image's
+  build argument or git) that `/healthz` and `version` report.
 - `src/db.js`: the SQLite events and verdicts tables. `src/notify.js`:
   Telegram, Slack and command notifications. `src/digest.js`: the digest text.
+  `src/event-details.js`: shared by the API and CLI: an event's saved
+  preview (`/api/events/:id`, "View message"), the review queue and what
+  `undo` reverses.
   `src/lcars-events.js`: the events published to an LCARS hook source
   (kinds, signing, the delivery queue).
   `src/api.js` and `src/dashboard.html`: the local API, `/healthz`,

@@ -4,9 +4,12 @@ Messages Control keeps a Google Messages inbox clean: a Node-driven headless
 Chromium (or the same code loaded as a Chrome extension) watches
 messages.google.com, an OpenAI-compatible LLM classifies each new thread, and
 the rules in `policy.js` decide what happens to it. The surfaces that break
-users when they change are the Google Messages DOM selectors, the classifier's
-JSON answer, the config keys, the CLI commands, and the local API routes and
-metric names described in [README.md](README.md).
+users when they change are the Google Messages DOM selectors (owned by
+`messages-dom.js`), the classifier's JSON answer, the config keys, the CLI
+commands, and the local API routes and metric names. The
+[usage guide](docs/usage.md) documents the commands, settings, classifier
+answer, policies, routes and metrics; `settings.js` holds the default prompt
+that asks for the answer.
 
 Read [README.md](README.md) and the
 [messages-control-dev skill](.agents/skills/messages-control-dev/SKILL.md) before source changes.

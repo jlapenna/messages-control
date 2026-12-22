@@ -26,7 +26,8 @@
 | `digest [--send]` | Display a digest, or send it to notification destinations. |
 | `policy show`, `policy test` | Display rules or evaluate them against cached verdicts. |
 
-Options: `--headed`, `--live`, `--mode spam|full`, `--state-dir DIR`.
+Options: `--headed`, `--live`, `--mode spam|full`, `--state-dir DIR`;
+`init --endpoint URL --model NAME --api-key KEY` writes those without asking.
 
 ## Settings
 
@@ -43,21 +44,54 @@ The default locations also respect `XDG_CONFIG_HOME` and `XDG_STATE_HOME`.
 | `model` | `gpt-4o-mini` | needs JSON output; pictures need a vision model |
 | `apiKey` | | or `MESSAGES_CONTROL_API_KEY` in the environment |
 | `mode` | `spam` | `spam` or `full` |
+| `enabled` | `true` | watch for new threads; `false` leaves only explicit scans and manual actions |
 | `dryRun` | `true` | `--live` sets it false for that run; holds blocks and trashing only, not `full` mode's archiving |
 | `spamAction` | `block` | `block` (block & report) or `trash` |
 | `threshold` | `0.8` | spam probability needed to act |
+| `topN` | `20` | only threads this close to the top of the list count as newly arrived |
 | `skipNamedContacts` | `true` | skip automatic classification when the displayed name has no digits or `@`; not an address-book lookup |
 | `reloadMinutes` | `180` | standalone only: the backstop reload of the Messages page, for missed pushes and a revoked pairing that the connection watch did not catch; see page freshness under [the local API](#api-dashboard-and-monitoring) |
 | `openPictureThreads` | `true` | open picture threads so the model sees them (marks them read) |
-| `unsubscribeMarketing` | `false` | reply `unsubscribeText` (`STOP`) to a marketing sender before trashing its thread |
+| `archiveOldNotices` | `true` | let the `archive_after` rules run; `spam` mode forces it off |
+| `labelExisting` | `true` | label threads already in the list, not only new ones; `spam` mode forces it off |
+| `unsubscribeMarketing` | `false` | reply `unsubscribeText` to a marketing sender before trashing its thread |
+| `unsubscribeText` | `STOP` | the reply `unsubscribeMarketing` sends |
+| `api` | `{ "bind": "127.0.0.1", "port": 7373, "token": "", "hosts": [] }` | standalone: the local API and dashboard, plus optional `pairingOrigin`; see [the local API](#api-dashboard-and-monitoring) |
 | `notify` | | notification channels (`telegram`, `slack`, `command`) and event filter; see [Notifications and the daily digest](#notifications-and-the-daily-digest) |
 | `digest` | `{ "time": "", "timeZone": "" }` | standalone: optional in-process daily digest schedule (`time`: `"HH:MM"`, `timeZone`: optional IANA zone); empty `time` disables scheduled digests |
 | `messageRetentionDays` | `30` | standalone: days new-message previews are kept for `/api/messages`; `0` records none |
-| `prompt` | see `settings.js` | the classifier instructions |
+| `prompt` | see `settings.js` | the classifier instructions; a custom prompt must still ask for [the classifier answer](#classifier-answer) |
 
 ## Policies
 
-What happens to a thread is decided by rules in `[`policy.js`](../policy.js)`, tried in
+### Classifier answer
+
+The model must reply with one JSON object, as the default `prompt` asks:
+
+```json
+{"spam_probability": 0.1, "marketing": false, "otp": false, "notification": true, "transactional": false, "extract": {}, "reason": "short"}
+```
+
+[`src/classifier.js`](../src/classifier.js) parses it and the page turns it
+into one label, the first that applies:
+
+| Label | When |
+| --- | --- |
+| `spam` | `spam_probability` ≥ 0.5 (the other flags are then ignored) |
+| `marketing` | `marketing: true` |
+| `otp` | `otp: true` from the model |
+| `notice` | `notification: true` |
+| `transactional` | `transactional: true` |
+| `otp` | no flag, but the text looks like a one-time code (a regex backstop; `byModel` is false) |
+| `ok` | none of the above |
+
+`extract` keeps only `summary`, `date`, `amount` and `code` (for the digest);
+`reason` is shown in the log. A custom prompt that still answers
+`{"spam": true|false, "confidence": 0-1}` is read as a spam probability.
+
+### Rules
+
+What happens to a thread is decided by rules in [`policy.js`](../policy.js), tried in
 order; the first whose `match` fits the verdict wins. The defaults are:
 
 | Rule | Match | Action | Modes |
@@ -96,7 +130,8 @@ only high-confidence spam and keeps marketing:
 
 Fields: `match.label` (list), `match.minScore` (number or `"threshold"`),
 `match.byModel`, `action` (`block_report`, `trash`, `archive_after` with
-`hours`, `keep`, or `spamAction`), `modes`, `enabled`. Threads skipped by the
+`hours`, `keep`, `hold` (list it for `messages-control review`), or
+`spamAction`), `modes`, `enabled`. Threads skipped by the
 name heuristic do not reach the automatic rules. Explicit manual actions
 still operate on the thread you select.
 
@@ -167,7 +202,7 @@ container, and firewall the port to that proxy.
   from a loopback connection that names a loopback `Host`; the token otherwise.
   Its JSON names the running source revision as `commit` (`null` when
   unknown), so a deployment can require the build it just started.
-- `/metrics` — Prometheus text, same token rule as `/healthz`: `messages_control_build_info{commit=…}`, `messages_control_healthy`,
+- `/metrics` — Prometheus text, same token rule as `/healthz`: `messages_control_up`, `messages_control_build_info{commit=…}`, `messages_control_healthy`,
   `messages_control_paired`, `messages_control_dry_run`,
   `messages_control_last_scan_timestamp_seconds`,
   `messages_control_page_loaded_timestamp_seconds` (when the Messages page was
