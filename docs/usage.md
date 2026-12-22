@@ -44,7 +44,7 @@ The default locations also respect `XDG_CONFIG_HOME` and `XDG_STATE_HOME`.
 | `model` | `gpt-4o-mini` | needs JSON output; pictures need a vision model |
 | `apiKey` | | or `MESSAGES_CONTROL_API_KEY` in the environment |
 | `mode` | `spam` | `spam` or `full` |
-| `enabled` | `true` | watch for new threads; `false` leaves only explicit scans and manual actions |
+| `enabled` | `true` | watch for new threads; `false`: the watcher's scans and a plain `scan` classify and act on nothing ("Watching is off."; `scan` still exits 0), while `scan --include-seen`, `sweep`, `check-pictures`, `act-on-spam` and manual actions still work |
 | `dryRun` | `true` | `--live` sets it false for that run; holds blocks and trashing only, not `full` mode's archiving |
 | `spamAction` | `block` | `block` (block & report) or `trash` |
 | `threshold` | `0.8` | spam probability needed to act |
