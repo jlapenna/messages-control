@@ -259,12 +259,6 @@
   // The real menu says "Move to trash" (data-e2e-conversation-delete); older
   // or other builds may say "Delete".
   const DELETE_RE = /^(delete|move to trash)$/i;
-  const findDeleteItem = () =>
-    [...document.querySelectorAll('[data-e2e-conversation-delete]')].find(visible) ?? findMenuItem(DELETE_RE);
-
-
-
-
 
   // Closes open menus and our own unfinished dialogs the way a person would:
   // Cancel in a dialog, a click on the overlay backdrop, Escape on the focused
@@ -289,11 +283,6 @@
     return !anyMenuOrDialog();
   }
 
-  // Deletes a thread: via the list item's menu, else by opening it and using
-  // the conversation header menu. Returns the method used.
-  // Moves a thread to trash through its list-item menu (verified on the real
-  // page). There is deliberately no fallback that opens the thread: opening
-  // marks it read and can send a read receipt to the sender.
   // Runs one item of a thread's list-item menu ("Move to trash", "Archive")
   // and waits for the thread to leave the list.
   async function menuAction(id, { attr, text, verb, confirmDialog = null }) {
