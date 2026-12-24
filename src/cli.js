@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { parseArgs } from 'node:util';
 import { CONFIG_FILE, STATE_DIR, loadSettings, readConfig, writeConfig } from './config.js';
+import { DEFAULTS } from '../settings.js';
 import { Store } from './store.js';
 import { Db } from './db.js';
 import { heldForReview, undoTarget } from './event-details.js';
@@ -174,11 +175,11 @@ async function init() {
     return answer || def;
   };
   try {
-    current.endpoint = await ask('Chat completions endpoint', 'endpoint', 'https://api.openai.com/v1/chat/completions');
-    current.model = await ask('Model', 'model', 'gpt-4o-mini');
-    current.apiKey = await ask('API key', 'apiKey', '');
-    current.mode = await ask('Mode (spam or full)', 'mode', 'spam');
-    current.spamAction = await ask('Spam action (block = block & report, trash)', 'spamAction', 'block');
+    current.endpoint = await ask('Chat completions endpoint', 'endpoint', DEFAULTS.endpoint);
+    current.model = await ask('Model', 'model', DEFAULTS.model);
+    current.apiKey = await ask('API key', 'apiKey', DEFAULTS.apiKey);
+    current.mode = await ask('Mode (spam or full)', 'mode', DEFAULTS.mode);
+    current.spamAction = await ask('Spam action (block = block & report, trash)', 'spamAction', DEFAULTS.spamAction);
   } finally {
     rl.close();
   }

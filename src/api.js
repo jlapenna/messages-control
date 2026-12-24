@@ -415,12 +415,12 @@ export function startApi({ settings, bind = '127.0.0.1', port, token, hosts = []
     lcarsQueue: gauge('messages_control_lcars_events_queue_depth', 'Events waiting to be delivered to LCARS (0 while the publisher is off).'),
     processStart: gauge('process_start_time_seconds', 'Start time of the process since unix epoch in seconds.'),
   };
-  // Exported only once a scheduled digest has run, so an alert on 0 means a
-  // real failure.
   // Exported only once the page has reported, so 0 means "not" and never
   // "not known yet".
   m.clientTapped = new Gauge({ name: 'messages_control_page_client_tapped', help: "1 when the watcher is reading the Messages page's own client log, 0 when it could not find it (Google changed the page).", registers: [] });
   m.clientConnected = new Gauge({ name: 'messages_control_page_client_connected', help: "1 when the page's client has a working connection to Google and an active session with the phone, 0 otherwise.", registers: [] });
+  // Exported only once a scheduled digest has run, so an alert on 0 means a
+  // real failure.
   const digestLastOk = new Gauge({ name: 'messages_control_digest_last_ok', help: '1 when the last scheduled daily digest succeeded, 0 when it failed.', registers: [] });
   m.up.set(1);
   m.buildInfo.set({ commit: commit ?? 'unknown' }, 1);

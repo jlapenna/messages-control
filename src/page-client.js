@@ -33,7 +33,6 @@ const IGNORED_FOR = 5 * 60000;
 // the session is gone. So a session that is not ACTIVE counts as down
 // whatever the connection lines say.
 const ENDED = { INACTIVE_LACK_OF_ACTIVITY: 'for lack of activity', INACTIVE_TIMEOUT: 'after its timeout' };
-const TAKEN = new Set(['INACTIVE_PREEMPTED', 'INACTIVE_PREEMPTED_RPC']);
 const SIDE = new Set(['user_inactive', 'activity_notified', 'new_version', 'msg_ignored']);
 
 export function createClientMonitor({ downAfter = 3 * 60000, yieldFor = 30 * 60000, now = Date.now, log = console.log } = {}) {

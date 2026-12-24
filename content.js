@@ -127,8 +127,8 @@
   // a reply) is never judged: blocking it would block the person you wrote
   // to. The list previews your messages as "You: …", but a sender can type
   // that too, so the preview only prompts a look; the opened message's
-  // is-outgoing flag decides. Confirmed previews are kept in storage (the
-  // standalone runner reloads the page every 20 minutes).
+  // is-outgoing flag decides. Confirmed previews are kept in storage across
+  // page reloads.
   const OWN_KEY = 'ownPreviews';
   const OWN_LIMIT = 500;
   let ownPreviews = {};
@@ -203,7 +203,7 @@
       }
     }
     const { verdict } = await send({ type: 'classify', thread: payload });
-    // otp is only set when the model didn't flag spam (see background.js).
+    // otp is only set when the model didn't flag spam (see src/classifier.js).
     const v = {
       // The model's own labels beat the OTP regex: "pickup code 4821" in an
       // order notice is a notice (24 h), not a one-time code (6 h).
