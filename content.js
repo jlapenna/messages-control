@@ -258,8 +258,9 @@
   const fromVerdict = (t, v, outcome, rule) => row(t, { label: v.label, score: v.score, reason: v.reason, media: v.media, outcome, rule: rule ?? undefined });
   const waitingRow = (t) => row(t, { label: 'pending', outcome: 'picture not checked yet: waits until the Messages tab is in the background' });
 
-  // Classifies a thread and acts on it. Returns { row, done } where done
-  // means it needs no retry; abort tells a delete loop to stop. explicit: the
+  // Classifies a thread and acts on it. actionResult records the page action
+  // independently of the optional reply text in the log. done ends new-thread
+  // retries. abort tells a delete loop to stop. explicit: the
   // user asked for this action from the panel (runs with watching off; dry run
   // still applies). recheck: ignore a cached verdict for picture threads,
   // whose list timestamp can't always show that a newer picture arrived.
@@ -363,10 +364,10 @@
     try {
       const method = archive ? await archiveThread(t.id) : block ? await blockThread(t.id) : await deleteThread(t.id);
       const done = (archive ? outcome.replace('archiving', 'archived') : block ? 'blocked & reported' : 'deleted') + replied;
-      return { row: { ...fromVerdict(t, v, done, rule), method }, done: true };
+      return { row: { ...fromVerdict(t, v, done, rule), method }, done: true, actionResult: archive ? 'archived' : 'removed' };
     } catch (err) {
       const what = archive ? 'archive' : block ? 'block & report' : 'delete';
-      return { row: fromVerdict(t, v, `${what} failed: ${err.message}`, rule), done: true };
+      return { row: fromVerdict(t, v, `${what} failed: ${err.message}`, rule), done: true, actionResult: 'failed' };
     }
   }
 
@@ -494,22 +495,26 @@
       const stale = includeSeen ? [] : threads.filter((t) => !seen[t.id] && !fresh.includes(t));
       if (stale.length) await markSeen(stale.map((t) => t.id));
 
-      const rows = new Map();
+      const results = new Map();
+      const processAndLog = async (t, options) => {
+        const result = await processThread(t, { settings, verdicts, ...options });
+        results.set(t.id, result);
+        await log(result.row);
+        return result;
+      };
       const shown = () => (processAll || checkPictures ? threads : threads.slice(0, Math.max(LABEL_SCOPE, settings.topN)));
       const publish = (summary) =>
-        saveScan(summary, [...new Set([...shown(), ...threads.filter((t) => rows.has(t.id))])].map((t) => rows.get(t.id) ?? knownRow(t, { settings, verdicts })));
+        saveScan(summary, [...new Set([...shown(), ...threads.filter((t) => results.has(t.id))])].map((t) => results.get(t.id)?.row ?? knownRow(t, { settings, verdicts })));
 
       // Threads out of tries go last, the one that failed longest ago first,
       // so a thread that always fails can't take every call the classifier
       // gets after a pause from the threads waiting behind it.
       const outOfTries = (t) => (attempts.get(t.id) ?? 0) >= MAX_ATTEMPTS;
       const queue = [...fresh.filter((t) => !outOfTries(t)), ...fresh.filter(outOfTries).sort((a, b) => (failedAt.get(a.id) ?? 0) - (failedAt.get(b.id) ?? 0))];
-      for (const t of queue) rows.set(t.id, row(t, { label: 'pending', outcome: 'checking…' }));
+      for (const t of queue) results.set(t.id, { row: row(t, { label: 'pending', outcome: 'checking…' }) });
       await publish('Checking new threads…');
       for (const t of queue) {
-        const res = await processThread(t, { isNew: true, settings, verdicts });
-        rows.set(t.id, res.row);
-        await log(res.row);
+        const res = await processAndLog(t, { isNew: true });
         if (res.done) {
           retrying.delete(t.id);
           await markSeen([t.id]);
@@ -527,7 +532,7 @@
       // redone by "Check pictures now".
       const unlabelled = shown().filter(
         (t) =>
-          !rows.has(t.id) &&
+          !results.has(t.id) &&
           !isSkippedContact(t, settings) &&
           !isOwnMessage(t) &&
           (!cached(verdicts, t) || (checkPictures && needsOpen(t) && cached(verdicts, t).media === 'picture not retrieved')) &&
@@ -591,9 +596,7 @@
         if (failed.length) notes.push(`${failed.length} could not be classified (see the log)`);
       } else {
         for (const t of batch) {
-          const res = await processThread(t, { isNew: false, settings, verdicts });
-          rows.set(t.id, res.row);
-          await log(res.row);
+          await processAndLog(t, { isNew: false });
           await publish('Labelling existing threads…');
         }
       }
@@ -602,15 +605,13 @@
       if ((settings.enabled || processAll) && settings.archiveOldNotices) {
         verdicts = await loadVerdicts();
         const expired = threads.filter((t) => {
-          const v = !rows.has(t.id) && cached(verdicts, t);
+          const v = !results.has(t.id) && cached(verdicts, t);
           return v && decide(v, { isNew: false, settings, thread: t }).archive;
         });
         let archived = 0;
         for (const t of processAll ? expired : expired.slice(0, LABEL_BATCH)) {
-          const res = await processThread(t, { isNew: false, settings, verdicts, explicit: processAll });
-          rows.set(t.id, res.row);
-          await log(res.row);
-          if (res.row.outcome?.startsWith('archived')) archived++;
+          const res = await processAndLog(t, { isNew: false, explicit: processAll });
+          if (res.actionResult === 'archived') archived++;
           await publish('Archiving old notices…');
           if (res.abort) break;
         }
@@ -631,25 +632,21 @@
         }
         // Threads only labelled earlier in this scan still count; skip only
         // those already acted on.
-        const acted = (t) => /^(deleted|blocked)/.test(rows.get(t.id)?.outcome ?? '');
+        const removed = (t) => results.get(t.id)?.actionResult === 'removed';
         // "Process all messages" acts on everything the rules would delete
         // (marketing too); "Act on existing spam" only on what gets blocked
         // or trashed as spam.
         const spam = threads.filter((t) => {
-          const v = !acted(t) && cached(verdicts, t);
+          const v = !removed(t) && cached(verdicts, t);
           if (!v) return false;
           const d = decide(v, { isNew: true, settings: { ...settings, dryRun: false }, thread: t });
           return d.del && (processAll || !d.trash);
         });
-        let moved = 0;
         const actFailed = [];
         for (const t of spam) {
           // isNew: true makes decide() act on it like a newly arrived thread.
-          const res = await processThread(t, { isNew: true, settings, verdicts, explicit: true, recheck: true });
-          rows.set(t.id, res.row);
-          await log(res.row);
-          if (['deleted', 'blocked & reported'].includes(res.row.outcome)) moved++;
-          else if (/failed/.test(res.row.outcome)) actFailed.push(t);
+          const res = await processAndLog(t, { isNew: true, explicit: true, recheck: true });
+          if (res.actionResult === 'failed') actFailed.push(t);
           await publish(settings.spamAction === 'block' ? 'Blocking & reporting spam…' : 'Moving spam to trash…');
           if (res.abort) break;
         }
@@ -657,12 +654,10 @@
         for (const t of actFailed) {
           const current = listThreads().find((x) => x.id === t.id);
           if (!current) continue;
-          const res = await processThread(current, { isNew: true, settings, verdicts, explicit: true });
-          rows.set(t.id, res.row);
-          await log(res.row);
-          if (['deleted', 'blocked & reported'].includes(res.row.outcome)) moved++;
+          const res = await processAndLog(current, { isNew: true, explicit: true });
           if (res.abort) break;
         }
+        const moved = spam.filter(removed).length;
         notes.push(`acted on ${moved} of ${spam.length} spam${processAll ? ' and marketing' : ''} threads`);
       }
 

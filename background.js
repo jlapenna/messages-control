@@ -50,8 +50,9 @@ function appendLog(entry) {
   return withLog(async () => {
     const { log = [] } = await chrome.storage.local.get('log');
     log.unshift({ time: Date.now(), ...entry });
-    await chrome.storage.local.set({ log: log.slice(0, LOG_LIMIT) });
-    const deleted = log.filter((e) => e.outcome === 'deleted' || e.outcome === 'blocked & reported').length;
+    const retained = log.slice(0, LOG_LIMIT);
+    await chrome.storage.local.set({ log: retained });
+    const deleted = retained.filter((e) => /^(deleted|blocked & reported)\b/.test(e.outcome)).length;
     await chrome.action.setBadgeText({ text: deleted ? String(deleted) : '' });
   });
 }

@@ -59,3 +59,19 @@ test('provider errors and truncated replies fail through both message boundaries
     assert.deepEqual(extension, standalone);
   }
 });
+
+test('the extension badge counts completed deletions with reply details and excludes failed deletes', async (t) => {
+  const log = ['deleted, replied STOP', 'blocked & reported', 'delete failed: dialog missing', 'not deleted: dry run'].map((outcome) => ({ outcome }));
+  // The oldest deletion falls outside the 300 entries kept by the extension.
+  while (log.length < 299) log.push({ outcome: 'kept' });
+  log.push({ outcome: 'deleted' });
+  let badge;
+  const local = chrome.storage.local;
+  t.after(() => { chrome.storage.local = local; delete chrome.action; });
+  chrome.storage.local = { get: async () => ({ log }), set: async () => {} };
+  chrome.action = { setBadgeText: async ({ text }) => { badge = text; } };
+  const entry = { outcome: 'deleted (reply failed: send failure)' };
+  const result = await new Promise((resolve) => onMessage({ type: 'log', entry }, null, resolve));
+  assert.deepEqual(result, { ok: true });
+  assert.equal(badge, '3');
+});
