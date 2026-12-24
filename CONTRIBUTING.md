@@ -89,9 +89,8 @@ checksum, and scans all available Git history. It does not require an Action
 license secret. A local scanner on PATH can be used without `GITLEAKS_BIN`.
 
 Dependency overrides in `package.json` and `desktop/package.json` address
-upstream transitive advisories (currently `nx`, with `undici` and `minimatch`
-beneath it, and a `minimatch` range in the root package, and `global-agent`
-and `minimatch` in `desktop`). Remove each override
+upstream transitive advisories (currently a `minimatch` range in the root
+package, and `global-agent` and `minimatch` in `desktop`). Remove each override
 when the upstream dependency resolves a safe version; verify the desktop proxy
 fixture when changing its downloader dependencies.
 
