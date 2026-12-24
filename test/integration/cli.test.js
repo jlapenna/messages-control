@@ -33,12 +33,13 @@ after(async () => {
   await mock?.close();
 });
 
-const cli = async (...args) => {
-  const { stdout, stderr } = await run(process.execPath, [CLI, ...args, '--state-dir', path.join(work, 'state')], { env, timeout: 180000 });
+const cliIn = async (stateDir, ...args) => {
+  const { stdout, stderr } = await run(process.execPath, [CLI, ...args, '--state-dir', path.join(work, stateDir)], { env, timeout: 180000 });
   return stdout + stderr;
 };
-const events = () => {
-  const db = new Db(path.join(work, 'state', 'state.db'));
+const cli = (...args) => cliIn('state', ...args);
+const events = (stateDir = 'state') => {
+  const db = new Db(path.join(work, stateDir, 'state.db'));
   try {
     return db.events({ limit: 500 }).map((r) => ({ ...r }));
   } finally {
@@ -156,4 +157,20 @@ test('your own message is checked once, not again after the page reloads', async
   await cli('scan', '--live');
   assert.equal(own(), before, 'the confirmation outlived the page');
   assert.deepEqual(byId(mock.actions(), 't-own-invite'), []);
+});
+
+test('sweep counts each deletion once whether the STOP reply succeeds or fails', async () => {
+  const promo = threads.find((t) => t.id === 't-marketing');
+  mock.reset([
+    { ...promo, id: 't-promo' },
+    { ...promo, id: 't-reply-failed', name: '22823', sendResult: { status: 'Failed' } },
+  ]);
+  await cliIn('backlog', 'scan'); // Establish the baseline before sweeping history.
+  const summary = await cliIn('backlog', 'sweep');
+  const log = events('backlog');
+  assert.equal(log.find((e) => e.thread_id === 't-promo')?.outcome, 'deleted, replied STOP');
+  assert.match(log.find((e) => e.thread_id === 't-reply-failed')?.outcome, /^deleted \(reply failed:/);
+  assert.deepEqual(byId(mock.actions(), 't-promo'), ['send', 'trash']);
+  assert.deepEqual(byId(mock.actions(), 't-reply-failed'), ['send', 'trash']);
+  assert.match(summary, /acted on 2 of 2 spam and marketing threads/);
 });
