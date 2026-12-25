@@ -31,8 +31,6 @@ npm test
 npx playwright install chromium
 npm run test:integration
 xvfb-run -a node --test test/integration/remote-display.mjs
-npm ci --prefix desktop --ignore-scripts
-npm run test:desktop
 ```
 
 Unit tests cover policy rules, classifier parsing and failure handling,
@@ -43,9 +41,7 @@ Messages page: scan, block, STOP + trash, undo, keep and status, and, with the
 conversation back with its channel, and sending to a thread or a phone
 number from the API and the CLI. They also
 exercise the rendered extension settings with a simulated permission prompt.
-The desktop test exercises the downloader's proxy bootstrap and artifact
-validation against a local HTTP fixture. All three suites run in CI's
-required `test` check.
+Both suites run in CI's required `test` check.
 
 These fixtures do not prove compatibility with Google's current UI. Selector
 changes need corresponding mock updates and, when explicitly authorized,
@@ -62,24 +58,10 @@ node test/integration/mock/server.mjs 7474
 Point the CLI at it with
 `MESSAGES_CONTROL_MESSAGES_URL=http://127.0.0.1:7474/web/`.
 
-## Desktop build
-
-Install root dependencies and Chromium first, then:
-
-```sh
-npm ci --prefix desktop
-npm run dist --prefix desktop
-```
-
-The default build produces `desktop/dist/linux-unpacked/`. Select other
-installer targets through electron-builder. The packaged app still needs a
-Node executable; `MESSAGES_CONTROL_NODE` selects it.
-
 ## Dependency and secret checks
 
 ```sh
 npm audit
-npm audit --prefix desktop
 GITLEAKS_BIN=/path/to/gitleaks ./tools/scan-secrets.sh
 ```
 
@@ -88,11 +70,9 @@ The required `gitleaks` check uses the Gitleaks version pinned in
 checksum, and scans all available Git history. It does not require an Action
 license secret. A local scanner on PATH can be used without `GITLEAKS_BIN`.
 
-Dependency overrides in `package.json` and `desktop/package.json` address
-upstream transitive advisories (currently a `minimatch` range in the root
-package, and `global-agent` and `minimatch` in `desktop`). Remove each override
-when the upstream dependency resolves a safe version; verify the desktop proxy
-fixture when changing its downloader dependencies.
+Dependency overrides in `package.json` address upstream transitive advisories
+(currently a `minimatch` range). Remove each override when the upstream
+dependency resolves a safe version.
 
 ## Source layout
 

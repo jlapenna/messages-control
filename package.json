@@ -8,8 +8,7 @@
     "start": "node bin/messages-control.js",
     "prepare": "husky",
     "test:integration": "node --test test/integration/*.test.js",
-    "test:all": "npm test && npm run test:integration",
-    "test:desktop": "node --test desktop/test/*.test.cjs"
+    "test:all": "npm test && npm run test:integration"
   },
   "repository": {
     "type": "git",
@@ -29,10 +28,7 @@
   },
   "dependencies": {
     "@prometheus-io/client": "^0.16.1",
-    "jsqr": "^1.4.0",
-    "playwright": "^1.66.0",
-    "pngjs": "^7.0.0",
-    "qrcode": "^1.5.4"
+    "playwright": "^1.66.0"
   },
   "files": [
     "bin",

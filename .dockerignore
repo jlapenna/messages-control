@@ -4,8 +4,6 @@ node_modules
 test
 *.md
 !README.md
-desktop/node_modules
-desktop/dist
 .env
 .env.*
 config.json
