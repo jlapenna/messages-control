@@ -22,7 +22,7 @@ import { sourceRevision, versionText } from './version.js';
 import { createClientMonitor } from './page-client.js';
 import { startPageRefresh } from './refresh.js';
 import { createPublisher, pairingEvents } from './lcars-events.js';
-import { LIST, MESSAGES_URL, pair, pairingState, resumePairing, waitForPairing, waitForState } from './pair.js';
+import { LIST, MESSAGES_URL, pairingState, resumePairing, waitForPairing, waitForState } from './pair.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The extension's page-side code, unchanged, behind a chrome.* shim, plus the
@@ -41,7 +41,8 @@ const USAGE = `usage: messages-control [command] [options]
 Commands (default: run)
   run              watch Messages and act on new threads as they arrive
   pair             pair this browser profile with the phone, then exit
-                   (--headed: sign in with the Google account in the window)
+                   (--headed: sign in with the Google account in the window;
+                   without it only the saved Google session is tried)
   scan             one scan now; --include-seen treats the top threads as new
   sweep            "Process all messages": load the whole list, label every
                    thread, archive old codes and notices (full mode), act on
@@ -747,13 +748,12 @@ async function main() {
       await page.goto(MESSAGES_URL, { waitUntil: 'domcontentloaded' }).catch(() => {});
       if ((await waitForState(page).catch(() => null)) === 'paired') return;
     }
-    if (!flags.headed && command !== 'pair') {
+    if (!flags.headed) {
       await fatal('Not paired with the phone. Run: messages-control pair --headed', EXIT_UNPAIRED);
       return;
     }
     console.log('This browser profile is not paired with the phone.');
-    if (flags.headed) await waitForPairing(page);
-    else await pair(page, { stateDir });
+    await waitForPairing(page);
     console.log('Paired.');
   }
 
