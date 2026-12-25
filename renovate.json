@@ -3,20 +3,7 @@
   "extends": [
     "github>jlapenna/repo-tools//renovate-preset"
   ],
-  "constraints": {
-    "npm": "^12.0.0"
-  },
   "packageRules": [
-    {
-      "description": "Keep the runtime image on the Node 26 major tested in CI.",
-      "matchManagers": [
-        "dockerfile"
-      ],
-      "matchPackageNames": [
-        "node"
-      ],
-      "allowedVersions": "/^26(?:\\.\\d+){0,2}-slim$/"
-    },
     {
       "description": "Update the Playwright package and its matching browser image in one PR.",
       "matchManagers": [
@@ -38,7 +25,6 @@
       "matchPackageNames": [
         "mcr.microsoft.com/playwright"
       ],
-      "allowedVersions": "/^v1\\.\\d+\\.\\d+-noble$/",
       "pinDigests": true
     }
   ]
