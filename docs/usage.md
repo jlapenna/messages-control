@@ -7,7 +7,7 @@
 | Command | What it does |
 | --- | --- |
 | `run` | Watch and act on new threads (the default). |
-| `pair --headed` | Pair the browser with your phone through a sign-in window. |
+| `pair --headed` | Pair the browser with your phone through a sign-in window. Without `--headed`, `pair` only tries the saved Google session (approve on the phone if it asks) and exits with code `2` when that needs a sign-in window. |
 | `scan` | one scan now; `--include-seen` treats the top 20 threads as new |
 | `sweep` | "Process all messages": label the whole list, archive old codes and notices (full mode), act on spam and marketing unless dry run |
 | `act-on-spam` | block/trash threads already labelled spam (`--live`) |
@@ -542,19 +542,3 @@ Images record their source: build with
 commit (the image has no `.git`). The image runs as any non-root user with a
 read-only root filesystem when `/tmp` is a writable tmpfs, `HOME` points into
 it and `/dev/shm` is large enough for Chromium (`--shm-size 1g`).
-
-## Desktop app
-
-The Electron app starts the standalone watcher, displays its dashboard, and
-provides a tray menu for pairing, starting, stopping and viewing logs.
-Complete the CLI setup first. Stop any existing watcher or service before
-starting the desktop app because they share the same browser profile.
-
-```sh
-npm ci --prefix desktop
-npm start --prefix desktop
-```
-
-Node.js and Chromium must be installed as in the CLI quickstart. To choose a
-Node executable, set `MESSAGES_CONTROL_NODE`. For packaging instructions, see
-[Contributing](../CONTRIBUTING.md#desktop-build).

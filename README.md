@@ -153,7 +153,7 @@ vulnerability reporting.
 | --- | --- |
 | [Usage guide](docs/usage.md) | Commands, settings, policies, notifications, API and monitoring. |
 | [Run as a service](docs/usage.md#running-as-a-service) | Background operation and pairing recovery. |
-| [Docker and desktop](docs/usage.md#docker) | Alternative ways to run the standalone app. |
+| [Docker](docs/usage.md#docker) | Run the standalone app in a container. |
 | [Contributing](CONTRIBUTING.md) | Development setup, tests and source layout. |
 
 Licensed under the [MIT License](LICENSE).
