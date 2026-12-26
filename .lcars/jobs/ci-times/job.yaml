@@ -1,0 +1,14 @@
+version: 1
+uses: ci-times
+triggers:
+  manual: true
+  schedule:
+    cron: '0 1 * * 6'
+    timezone: America/Los_Angeles
+with:
+  workflows: ci.yml validate.yml image.yml publish.yml
+  instructions: >-
+    This repository is public: keep private repository names, hosts and
+    addresses out of commits and PRs. Never open the live inbox, send a
+    message or mark one read. Files that `jlapenna/service-template` renders
+    are fixed there, not here.
