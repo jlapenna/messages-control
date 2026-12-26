@@ -1,0 +1,16 @@
+version: 1
+uses: hindsight-dream
+triggers:
+  manual: true
+  schedule:
+    cron: '10 1 * * *'
+    timezone: America/Los_Angeles
+with:
+  claims: >-
+    Google Messages DOM selectors, the classifier answer, config keys, CLI
+    commands, local routes and metrics
+  instructions: >-
+    This repository is public: keep private repository names, hosts and
+    addresses out of commits and PRs. Never open the live inbox, send a
+    message or mark one read. Files that `jlapenna/service-template` renders
+    are fixed there, not here.
