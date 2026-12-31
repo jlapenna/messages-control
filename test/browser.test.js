@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readDebugPort } from '../src/browser.js';
+import { chromeUserAgent, readDebugPort } from '../src/browser.js';
+
+test('chromeUserAgent builds the reduced Chrome UA from Chromium --version output', () => {
+  assert.equal(
+    chromeUserAgent('Google Chrome for Testing 161.0.8219.4\n', { platform: 'linux' }),
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/161.0.0.0 Safari/537.36',
+  );
+  assert.equal(
+    chromeUserAgent('Chromium 140.0.7339.16', { platform: 'darwin' }),
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+  );
+  assert.equal(chromeUserAgent('', { platform: 'linux' }), null);
+  assert.equal(chromeUserAgent('Google Chrome 161.0.8219.4', { platform: 'win32' }), null);
+  assert.equal(chromeUserAgent('Google Chrome 161.0.8219.4', { platform: 'freebsd' }), null);
+});
 
 test('the debug port opens only for a file holding one unprivileged port number', () => {
   const read = (text) => readDebugPort('f', () => text);

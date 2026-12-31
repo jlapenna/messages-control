@@ -6,10 +6,11 @@ description: Develop Messages Control's standalone runner and Chrome extension, 
 # messages-control-dev
 
 Read [README.md](../../../README.md) for behavior and source ownership. Use a
-dedicated feature worktree from current `origin/main`. `npm test`,
-documentation and syntax checks need no dependency installation; run `npm ci`
-(which brings Playwright) only when a workflow needs the browser or an explicit
-request authorizes it.
+dedicated feature worktree from current `origin/main`. Documentation, syntax
+(`node --check`) and JSON checks need no dependency installation; `npm test`
+needs `npm ci` (for `@prometheus-io/client` and `playwright`, without a browser
+binary); run `npx playwright install chromium` only when a workflow needs the
+browser or an explicit request authorizes it.
 Read the shared
 [worktree-hygiene](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/worktree-hygiene/SKILL.md)
 and [land-pr](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/land-pr/SKILL.md)
@@ -31,8 +32,8 @@ and `state.db`, never to source or fixtures.
 ## Verify and report accurately
 
 Use `node --check` on changed JavaScript and parse changed JSON. `npm test`
-runs `node --test` over `test/*.test.js` without installing anything: it proves
-the policy rules, the classifier answer parsing and failure counting in
+runs `node --test` over `test/*.test.js` (needs `npm ci`, no Chromium binary):
+it proves the policy rules, the classifier answer parsing and failure counting in
 `src/backend.js`, the store, the SQLite event log, the notification channels,
 the digest and the local API against a fake page. `npm run
 test:integration` (needs `npm ci` and a Playwright Chromium) drives the real
