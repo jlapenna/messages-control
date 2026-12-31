@@ -1,6 +1,39 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import { chromium } from 'playwright';
+
+const PLATFORM_UA = {
+  linux: 'X11; Linux x86_64',
+  darwin: 'Macintosh; Intel Mac OS X 10_15_7',
+};
+
+// Matches Chromium's reduced User-Agent string without the HeadlessChrome
+// token, so headless runs do not have to launch a throwaway browser just to
+// read navigator.userAgent.
+export function chromeUserAgent(versionOutput, { platform = process.platform } = {}) {
+  const osToken = PLATFORM_UA[platform];
+  const major = String(versionOutput ?? '').match(/\b(\d+)\.\d+\.\d+\.\d+\b/)?.[1];
+  if (!osToken || !major) return null;
+  return `Mozilla/5.0 (${osToken}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+}
+
+let cachedUa;
+function headlessUserAgent() {
+  if (cachedUa !== undefined) return cachedUa;
+  if (!PLATFORM_UA[process.platform]) return (cachedUa = null);
+  try {
+    const out = execFileSync(chromium.executablePath(), ['--version'], {
+      encoding: 'utf8',
+      timeout: 5000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    cachedUa = chromeUserAgent(out);
+  } catch {
+    cachedUa = null;
+  }
+  return cachedUa;
+}
 
 // A persistent Chromium profile: the Messages pairing lives in it. Full
 // Chromium (not the headless shell), so the page sees an ordinary browser.
@@ -25,15 +58,24 @@ export async function launchBrowser({ profileDir, headed, remoteDisplay = false,
     opts.args.push('--start-maximized', '--app=data:,');
     opts.ignoreDefaultArgs.push('about:blank');
   }
-  let context = await chromium.launchPersistentContext(profileDir, opts);
-  // Headless Chromium calls itself HeadlessChrome; present the same name a
-  // window would.
-  const ua = await (await firstPage(context)).evaluate(() => navigator.userAgent);
-  if (ua.includes('HeadlessChrome')) {
-    await context.close();
-    context = await chromium.launchPersistentContext(profileDir, { ...opts, userAgent: ua.replace('HeadlessChrome', 'Chrome') });
+  if (!headed) {
+    const preset = headlessUserAgent();
+    if (preset) opts.userAgent = preset;
   }
-  return { context, page: await firstPage(context) };
+  let context = await chromium.launchPersistentContext(profileDir, opts);
+  let page = await firstPage(context);
+  // Fallback if the binary's version could not be read ahead of launch:
+  // headless Chromium calls itself HeadlessChrome; present the same name a
+  // window would.
+  if (!headed && !opts.userAgent) {
+    const ua = await page.evaluate(() => navigator.userAgent);
+    if (ua.includes('HeadlessChrome')) {
+      await context.close();
+      context = await chromium.launchPersistentContext(profileDir, { ...opts, userAgent: ua.replace('HeadlessChrome', 'Chrome') });
+      page = await firstPage(context);
+    }
+  }
+  return { context, page };
 }
 
 async function firstPage(context) {

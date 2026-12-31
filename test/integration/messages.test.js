@@ -71,7 +71,9 @@ async function stopWatcher() {
 }
 
 before(async () => {
-  mock = await startMock({ threads: [rcsThread, ...threads] });
+  // t-mms-loading never loads a message (covered by cli.test.js); leaving it in
+  // this full-mode watcher makes every reload wait 8 s on withOpenThread().
+  mock = await startMock({ threads: [rcsThread, ...threads.filter((t) => t.id !== 't-mms-loading')] });
   work = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-msg-e2e-'));
   port = await freePort();
   const config = path.join(work, 'config.json');

@@ -13,11 +13,9 @@ import { Db } from './db.js';
 import { heldForReview, undoTarget } from './event-details.js';
 import { notify as sendNotification } from './notify.js';
 import { digestText, parseDigestScheduleConfig, parseSince, startDigestScheduler } from './digest.js';
-import { sendRequest, startApi } from './api.js';
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Backend } from './backend.js';
-import { launchBrowser, readDebugPort, usableDebugPort } from './browser.js';
 import { sourceRevision, versionText } from './version.js';
 import { createClientMonitor } from './page-client.js';
 import { startPageRefresh } from './refresh.js';
@@ -402,6 +400,7 @@ async function status(settings, store, db) {
     console.log('pairing:   profile in use by the running watcher (it exits with code 2 if unpaired)');
     return;
   }
+  const { launchBrowser } = await import('./browser.js');
   const { context, page } = await launchBrowser({ profileDir: path.join(stateDir, 'profile'), headed: false });
   try {
     await page.goto(MESSAGES_URL, { waitUntil: 'domcontentloaded' }).catch(() => {});
@@ -470,6 +469,7 @@ async function main() {
       console.error('Sending needs --live.');
       process.exit(EXIT_ERROR);
     }
+    const { sendRequest } = await import('./api.js');
     sendMsg = sendRequest({ thread: flags.to ? null : positionals[1], to: flags.to, text: positionals.slice(flags.to ? 1 : 2).join(' ') });
     if (sendMsg.error) {
       console.error(sendMsg.error);
@@ -488,6 +488,7 @@ async function main() {
   // Only the watcher: pairing and one-off commands never open it. A port the
   // API needs or something else holds leaves it closed, and the watcher runs.
   const debugFile = path.join(stateDir, 'debug-port');
+  const { launchBrowser, readDebugPort, usableDebugPort } = await import('./browser.js');
   const debugPort = command === 'run' ? await usableDebugPort(readDebugPort(debugFile), { apiPort: settings.api?.port, log: console.warn }) : null;
   const { context, page } = await launchBrowser({
     profileDir: path.join(stateDir, 'profile'),
@@ -781,6 +782,7 @@ async function main() {
       return { ok: paired && await injected() && !pageAge?.stale, alive, paired, unpaired: pairingSeen === 'unpaired', pairing: pairingStage !== null, pairingStage, page: pageAge, pid: process.pid, uptimeSeconds: Math.floor(process.uptime()) };
     };
     try {
+      const { startApi } = await import('./api.js');
       apiServer = await startApi({ settings, bind: apiConf.bind, port: apiConf.port, token: apiConf.token, hosts: apiConf.hosts ?? [], db, store, backend, health, deliver, refreshPage: () => refresh?.refreshNow() ?? null, messageEvents, policy: loadPolicy(), commit: sourceRevision(root), notify: sendNotification, lcarsEvents });
     } catch (err) {
       console.warn(`API not started (${err.message}); healthz and the dashboard are off.`);

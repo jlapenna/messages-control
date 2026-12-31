@@ -101,9 +101,20 @@ test('a reconnecting client resumes from Last-Event-ID without losing messages',
   assert.deepEqual(events.map((e) => e.id), [3, 4]);
 });
 
+function seedMessages(count, build) {
+  db.db.exec('begin');
+  try {
+    for (let i = 0; i < count; i++) db.recordMessage(build(i));
+    db.db.exec('commit');
+  } catch (err) {
+    db.db.exec('rollback');
+    throw err;
+  }
+}
+
 test('a client far behind gets the whole backlog before live messages', { timeout: 10000 }, async () => {
   const last = db.messages({ limit: 1 })[0].id;
-  for (let i = 0; i < 2105; i++) db.recordMessage({ threadId: 'bulk', name: 'Bulk', direction: 'in', text: `n${i}` });
+  seedMessages(2105, (i) => ({ threadId: 'bulk', name: 'Bulk', direction: 'in', text: `n${i}` }));
   const ac = new AbortController();
   const res = await fetch(`${base}/api/messages/stream?after=${last}&thread=bulk`, { headers: auth, signal: ac.signal });
   const got = readEvents(res, 2106);
@@ -118,7 +129,7 @@ test('a client far behind gets the whole backlog before live messages', { timeou
 test('during a long replay to a slow client, other requests are answered and a live message arrives once, in order', { timeout: 20000 }, async () => {
   const last = db.messages({ limit: 1 })[0].id;
   const filler = 'x'.repeat(480);
-  for (let i = 0; i < 6000; i++) db.recordMessage({ threadId: 'slow', name: 'Slow', direction: 'in', text: `${i} ${filler}` });
+  seedMessages(6000, (i) => ({ threadId: 'slow', name: 'Slow', direction: 'in', text: `${i} ${filler}` }));
   const ac = new AbortController();
   // Nothing is read from this stream for a while: the server must wait.
   const res = await fetch(`${base}/api/messages/stream?after=${last}&thread=slow`, { headers: auth, signal: ac.signal });
