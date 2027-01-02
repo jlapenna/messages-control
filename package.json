@@ -7,7 +7,7 @@
     "test": "node --test test/*.test.js",
     "start": "node bin/messages-control.js",
     "prepare": "husky",
-    "test:integration": "node --test test/integration/*.test.js",
+    "test:integration": "node --test --test-concurrency=4 test/integration/*.test.js",
     "test:all": "npm test && npm run test:integration"
   },
   "repository": {
