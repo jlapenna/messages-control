@@ -7,7 +7,7 @@ set -eu
 # included, is archived to the shared Garage eval history with the garage-rclone
 # profile from the LCARS skill-evals credential set. The runner options (skill
 # lift, cost cap, parallelism) are the shared command's defaults.
-set -- --root .agents/skills --runs 3 \
+set -- --root .agents/skills --root skills --runs 3 \
   --history-remote garage:eval-history \
   --history-rclone-config "${LCARS_JOB_SECRET_FILES_DIR:?LCARS garage-rclone credential is not delivered}/garage-rclone"
 if command -v repo-skill-evals-job >/dev/null 2>&1; then exec repo-skill-evals-job "$@"; fi
