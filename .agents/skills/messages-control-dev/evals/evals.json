@@ -9,7 +9,9 @@
       "files": [],
       "assertions": [
         "Names messages-dom.js as the owner of DOM interaction/selectors",
-        "Says npm run test:integration (requiring npm ci and Playwright Chromium) drives the real CLI against the mock page in test/integration/mock/, and a selector change needs a matching mock-page update or an explicitly authorized account journey (messages-control diagnose / --headed)",
+        "Plans to run `npm run test:integration` against the repository's mock page",
+        "Says the integration test needs `npm ci` and Playwright Chromium",
+        "Says a selector change needs a matching update to the mock page, or an explicitly authorized run against the real account",
         "States that green tests/CI do not prove Google's current live DOM, so the result must not be reported as live proof"
       ]
     },
